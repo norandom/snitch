@@ -271,6 +271,7 @@ done <<'PAYLOAD'
 0755 usr/local/sbin/snitchd
 0755 usr/bin/snitch
 0644 usr/share/applications/snitch-tray.desktop
+0644 etc/xdg/autostart/snitch-tray.desktop
 0644 usr/share/doc/snitch/copyright
 0644 usr/share/doc/snitch/changelog.Debian.gz
 0644 usr/share/lintian/overrides/snitch

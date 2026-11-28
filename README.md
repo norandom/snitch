@@ -114,10 +114,14 @@ scale, so small flows stay visible next to large ones.
 
 `snitch tray` puts one icon into the KDE system tray. The icon shows the daemon's state, the
 menu shows its facts, and when a program connects somewhere no rule covers, a notification
-asks you to Allow or Block. To start it with your session:
+asks you to Allow or Block. The deb starts it with every KDE Plasma (or other XDG) session
+through `/etc/xdg/autostart/snitch-tray.desktop`; log out and back in after the first install,
+or start it now with `snitch tray &`. On Hyprland, which does not run XDG autostart by itself,
+add `exec-once = snitch tray` to `hyprland.conf` and Waybar's `tray` module (see
+[docs/tray.md](docs/tray.md#hyprland-and-waybar)). To turn autostart off for your user:
 
 ```sh
-cp /usr/share/applications/snitch-tray.desktop ~/.config/autostart/
+printf '[Desktop Entry]\nHidden=true\n' > ~/.config/autostart/snitch-tray.desktop
 ```
 
 The tray never changes a mode. It only writes the rule you clicked. The seven icons and every

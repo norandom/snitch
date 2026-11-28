@@ -32,7 +32,8 @@ Payload (11 shipped files under `/` plus `DEBIAN/`; every mode explicit, every f
 | `/usr/lib/snitch/lsm-cmdline` | `packaging/lsm-cmdline.sh` | 0755 | POSIX `sh` helper computing `lsm=<list>,bpf` from active LSMs and kernel configs |
 | `/usr/lib/systemd/system/snitchd.service` | repo unit, byte-identical | 0644 | enabled at boot by `postinst` (fresh install or from `< 1.2.0`), never started by it |
 | `/usr/lib/systemd/system/snitchd-trial-boot.service` | repo unit, byte-identical | 0644 | enabled at boot by `postinst` (fresh install or from `< 1.2.0`), never started by it |
-| `/usr/share/applications/snitch-tray.desktop` | repo desktop entry | 0644 | the autostart entry the desktop session resolves |
+| `/usr/share/applications/snitch-tray.desktop` | repo desktop entry | 0644 | the launcher entry the desktop's menu resolves |
+| `/etc/xdg/autostart/snitch-tray.desktop` | repo desktop entry, byte-identical | 0644 | conffile (added 2026-11-28): every XDG session (Plasma included) starts `snitch tray` at login; a user opts out with a `Hidden=true` copy in `~/.config/autostart/` |
 | `/etc/default/grub.d/snitch-lsm.cfg` | `packaging/grub-snitch-lsm.cfg` | 0644 | GRUB drop-in (declared conffile); invokes `lsm-cmdline` when executable |
 | `/etc/snitch/rules.toml` | `examples/rules.toml`, byte-identical | 0644 | the sample: a declared conffile, validated by `snitchd check` before packing |
 | `/usr/share/doc/snitch/copyright` | `LICENSE` | 0644 | the license, where policy puts it |

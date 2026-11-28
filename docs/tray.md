@@ -99,12 +99,20 @@ write.
 
 ## Autostart
 
-Start the tray with the Plasma session by copying one file,
-`snitch-tray.desktop`, to `~/.config/autostart/`. The deb installs it under
-`/usr/share/applications/`; in a checkout it is `desktop/snitch-tray.desktop`:
+The deb installs `snitch-tray.desktop` twice: in `/etc/xdg/autostart/` (a conffile), so
+Plasma and every other XDG session start `snitch tray` at login for every user, and in
+`/usr/share/applications/` as a launcher. The first login after the install starts it; to
+start it now, run `snitch tray &`. Without the deb (in a checkout it is
+`desktop/snitch-tray.desktop`), copy it for your user:
 
 ```sh
-cp /usr/share/applications/snitch-tray.desktop ~/.config/autostart/
+cp desktop/snitch-tray.desktop ~/.config/autostart/
+```
+
+To turn autostart off for your user only, shadow the system entry:
+
+```sh
+printf '[Desktop Entry]\nHidden=true\n' > ~/.config/autostart/snitch-tray.desktop
 ```
 
 The entry runs `snitch tray` at KDE's earliest autostart phase (safe: the item appears
@@ -118,6 +126,28 @@ install -m 755 snitch-linux-amd64 ~/.local/bin/snitch
 
 Started by the session it behaves exactly as when started by hand (a second start still
 exits 1).
+
+### Hyprland and Waybar
+
+Hyprland runs no XDG autostart entries by itself (a session started through `uwsm` does,
+through systemd's XDG autostart generator). Start the tray from `hyprland.conf`:
+
+```ini
+exec-once = snitch tray
+```
+
+The icon shows in any StatusNotifierItem host; on Hyprland that is Waybar's `tray` module.
+The `snitch status` line is a second, independent indicator for the bar (see
+[docs/tui.md](tui.md#status-bar-example-waybar)):
+
+```json
+"modules-right": ["custom/snitch", "tray"],
+"tray": { "spacing": 8 },
+"custom/snitch": { "exec": "/usr/bin/snitch status", "return-type": "json", "interval": 5 }
+```
+
+Notifications with Allow and Block need a notification daemon that supports actions (mako,
+dunst, swaync); without one the tray still shows its icon and menu.
 
 ## What it cannot do
 

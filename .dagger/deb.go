@@ -38,6 +38,7 @@ install -d -m 0755 \
 	/pkg/usr/lib/snitch \
 	/pkg/usr/lib/systemd/system \
 	/pkg/usr/share/applications \
+	/pkg/etc/xdg/autostart \
 	/pkg/etc/default/grub.d \
 	/pkg/etc/snitch \
 	/pkg/usr/share/doc/snitch \
@@ -51,12 +52,14 @@ install -m 0755 /dist/snitch-linux-amd64 /pkg/usr/bin/snitch
 
 # The repository's own files, shipped byte-identical (the payload table's
 # source column): units enabled at boot by postinst, never started by it, the
-# desktop entry where sessions resolve it, the GRUB drop-in and its helper,
+# desktop entry where sessions resolve it and once more in the XDG autostart
+# directory (a conffile, so a local edit survives upgrades), the GRUB drop-in and its helper,
 # the verified sample as the conffile payload, the license where policy puts
 # it, and the overrides record with its written justifications.
 install -m 0644 /src/systemd/snitchd.service /pkg/usr/lib/systemd/system/snitchd.service
 install -m 0644 /src/systemd/snitchd-trial-boot.service /pkg/usr/lib/systemd/system/snitchd-trial-boot.service
 install -m 0644 /src/desktop/snitch-tray.desktop /pkg/usr/share/applications/snitch-tray.desktop
+install -m 0644 /src/desktop/snitch-tray.desktop /pkg/etc/xdg/autostart/snitch-tray.desktop
 install -m 0644 /src/packaging/grub-snitch-lsm.cfg /pkg/etc/default/grub.d/snitch-lsm.cfg
 install -m 0755 /src/packaging/lsm-cmdline.sh /pkg/usr/lib/snitch/lsm-cmdline
 install -m 0644 /src/examples/rules.toml /pkg/etc/snitch/rules.toml

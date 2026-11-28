@@ -1,6 +1,7 @@
-# snitch-tray.desktop: starts `snitch tray` with the Plasma session. Copy this one file to
-# ~/.config/autostart/ and the tray is up whenever the session is; started this way it
-# behaves exactly as when started by hand, and a second start still exits 1. The tray is a
+# snitch-tray.desktop: starts `snitch tray` with the Plasma session. The deb installs it in
+# /etc/xdg/autostart/ (every XDG session starts it at login) and /usr/share/applications/;
+# without the deb, copy it to ~/.config/autostart/. Started this way it behaves exactly as
+# when started by hand, and a second start still exits 1. The tray is a
 # display: it asks questions and writes a rule only on an explicit click, so it enforces
 # nothing and cannot weaken a fail-safe. It needs the released `snitch` binary on PATH.
 [Desktop Entry]

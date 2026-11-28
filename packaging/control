@@ -21,7 +21,8 @@ Description: egress control for Linux, decided at connect() in the kernel
  configures the next boot for the bpf LSM and runs update-grub; the systemd
  daemon and its boot revert are enabled at boot (monitor mode; never started
  on install), a running daemon is restarted on upgrade, and removal stops and
- disables both; the desktop entry stays unpacked. Recommended:
+ disables both; the tray starts with every XDG desktop session through
+ /etc/xdg/autostart. Recommended:
  bpftool, for the kill switch from a root console, and a D-Bus session bus,
  for the tray. Suggested: Plasma, whose panel hosts the tray, and the Breeze
  icons its notifications name.
