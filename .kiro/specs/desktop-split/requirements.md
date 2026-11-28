@@ -72,7 +72,8 @@ package.
   program identity and process trace on every event; tunnel transport classification in
   counting and display; destination country and network from a local database; the world
   map, bandwidth chart and protocol chart in the terminal UI; documentation (README headless
-  section, per-desktop pages); tests without root and the host checks.
+  section, per-desktop pages, a guide for building other front ends on the backend); tests
+  without root and the host checks.
 - **Out of scope**: authorising writes by more than the user id (`write-gate`, a separate
   spec that the question popup waits for); any verdict based on location, trace or tunnel
   class (they inform, they are never a rule key here); packages for desktops other than KDE
@@ -333,3 +334,26 @@ the one before, so that a release cannot ship an untested package.
    mode before a release, and a host check on chandali (Plasma) and on a Hyprland host
    without KDE shall be run by the operator and recorded.
 8. The API document shall describe every new optional fact with an example.
+
+### Requirement 12: The backend is open to other front ends
+**Objective:** As someone on a desktop this project ships no package for (GNOME, for
+example), I want a documented way to build my own tray or question front end on the
+backend, so that I do not depend on the KDE or Hyprland package.
+
+#### Acceptance Criteria
+1. The documentation shall contain a front-end guide under `docs/` that describes how a
+   third-party front end connects to the backend, reads the state, subscribes to events,
+   decides which events are questions, answers one with a rule, and finds out who the
+   operator is.
+2. The front-end guide shall contain a complete minimal example that shows the state and
+   answers one question using nothing but the `snitch` package.
+3. The front-end guide shall state what a front end must never do (change a mode, start or
+   end a trial, touch the kill switch without the operator's explicit action) and that the
+   daemon, not the front end, has the last word on every write.
+4. The `snitch-kde` and `snitch-hyprland` front ends shall use only what the front-end guide
+   documents, so that a third-party front end can do everything they do.
+5. When the API gains or changes a fact a front end depends on, the release notes and the
+   front-end guide shall say so, and existing documented facts shall keep their meaning
+   within a major version.
+6. The README shall point users of other desktops to the terminal client and to the
+   front-end guide.
