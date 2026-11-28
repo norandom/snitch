@@ -1,0 +1,620 @@
+# Implementation Plan
+
+Every task is a self-contained brief for an implementer without conversation context. Before
+a task, read `.kiro/steering/tech.md`, `.kiro/steering/fail-safes.md`, the design sections the
+task names (`.kiro/specs/desktop-split/design.md`) and `research.md` beside it (file and line
+anchors). Conventions as in the earlier specs: delegates for OS seams, contracts with a
+violation test each, `sh scripts/caps.sh` (functions at most 40 lines, files at most 300,
+cyclomatic at most 10, tests included). A Go task is done when its "Done when" holds and
+`gofmt -l`, `go vet` and `sh scripts/caps.sh` are clean for what it touched. `(P)` tasks touch
+disjoint files; tasks in one Go package run one at a time. Several touched files sit at the
+300-line cap (`overview.go`, `nav.go`, `feed.go`, `tree.go`, `cmd/snitchd/daemon.go`): each
+call site there costs one line and the logic goes into the new files the design names; new
+daemon jobs are registered through one new file, `cmd/snitchd/jobs_split.go`, which the first
+task that needs it creates. Two more files sit just under the cap and are split, moving code
+unchanged, by the first task that adds to them: `internal/api/types.go` (2.2) and
+`cmd/snitch/pins_test.go` (4.4).
+
+Rules for this spec:
+- No task changes `decide()` or adds a statement before the verdict is fixed in
+  `bpf/snitch.bpf.c`; no task edits the local-network lists, the rules file format, or
+  `internal/api/auth.go`. No task sets `Status.WriteGate`.
+- Kernel tasks (2.1, 3.1, 6.14) regenerate bindings with
+  `scripts/bindings-regen.sh --docker --write`; no agent uses root. Loading a program is
+  proven by the operator through `sudo scripts/root-checks.sh` (2.7, 3.4, 6.16), monitor mode only.
+- Tasks 6.14–6.16 (the inbound byte counter) are **gated**: they start only after the
+  operator's explicit go recorded in this file; without it they are closed as "not done" and
+  requirement 10.1 is amended to sent bytes. Nothing else depends on them.
+  Operator's decision (2026-11-28, when this plan was approved): no go for this release.
+  The three tasks carry `_Blocked:` and 10.1 ships as sent bytes (the amendment is 7.1's).
+- A task that links a new package into the `snitch` binary, or sends a new request type from
+  a client package, updates the layer pins (`cmd/snitch/pins_test.go`, `imports_test.go`) in
+  the same task, so `go test ./cmd/snitch` is green after every task.
+- Increment 1 publishes `snitch` and `snitch-kde`; `snitch-hyprland` is built and published
+  from increment 4 on, when the verbs its snippets start exist.
+- Each increment documents what it ships in its own tasks; 7.1 is the final cross-check.
+- `cmd/snitch/docs_test.go` requires every verb in the usage string and every key in the
+  key table to appear in `docs/tui.md`: a task that adds a verb or a key adds its line to
+  `docs/tui.md` in the same task (the file is in that task's boundary); the documentation
+  tasks 4.10 and 6.13 add the prose around those lines.
+- A new kernel source file is added to the cppcheck step in `.dagger/linters.go` by the task
+  that creates it.
+- A task that adds an optional wire fact or request adds its line to the front-end guide
+  (`docs/frontends.md`, which 1.7 creates) in the same task, so 12.5 holds at every
+  increment.
+- A fact the design's monitoring section names is also a `snitchd status` line: the status
+  record (`internal/status`) gains an optional key, omitted when empty, before `version`;
+  its assertions go in a new `internal/status/status_split_test.go` (the existing test file
+  is near the cap).
+- On the wire a program outside the rules file stays `program: "unknown"` (older clients);
+  `unidentified` is a label the clients show, defined once in `internal/ask`.
+- Release notes (requirement 12.5's other half) are written at release time, which is no
+  task here; the front-end guide's stability statement is 1.7.
+- The major tasks are increments that release on their own, in order. Pushes, tags and
+  releases are not part of any task; smoke runs use a local throwaway tag, deleted afterwards.
+- Existing goldens are edited only where a task names the edit.
+
+- [ ] 1. Increment 1: the headless base, the KDE package and the open backend
+- [ ] 1.1 The base package without a desktop
+  - The base package's metadata recommends only the kill-switch tool, suggests nothing of a
+    desktop, and describes a headless backend with a terminal client; its tree and conffile
+    list no longer contain the tray's launcher or autostart entry (this undoes the autostart
+    half of commit `ff492b0`); maintainer scripts stay byte-identical
+  - The conffile test and the payload table of the fresh-install smoke group follow
+  - Done when: `go test ./internal/lsm` is green and the base tree built by the package
+    function contains no file under `/etc/xdg` or `/usr/share/applications`
+  - _Boundary: packaging/control, packaging/conffiles, .dagger/deb.go, .dagger/smoke.go (group 2 table), internal/lsm/scripts_test.go_
+  - _Requirements: 1.1, 1.2, 1.5_
+- [ ] 1.2 The package function builds the base and the KDE package
+  - One tree per package from one function, written so a third package is one more table
+    entry: the KDE package holds the autostart entry as a conffile and the launcher entry,
+    depends on the base at the same literal version, recommends a session bus, suggests
+    Plasma, and declares that it replaces the files the 1.2.0 base shipped; it has no
+    maintainer script; each package has its own documentation directory, changelog,
+    checksums and sidecar; same epoch and compression for both
+  - Done when: two builds of the same commit give byte-identical files for both packages and
+    `dpkg-deb -f` shows the relations above
+  - _Boundary: .dagger/deb.go, packaging/kde/control, packaging/kde/conffiles, desktop/snitch-tray.desktop_
+  - _Requirements: 1.6, 2.1, 2.3, 2.6, 11.1, 11.4_
+- [ ] 1.3 The smoke proves the base alone and the upgrade
+  - New groups on both distributions: the base alone (no desktop file; a simulated `apt`
+    install with recommended packages lists no session bus, desktop environment or graphical
+    library; the terminal verbs answer against the stand-in daemon); upgrade from the
+    released 1.2.0 package, fetched once and pinned by the sha256 of its release sidecar
+    (succeeds with no other package, rules and operator file kept, daemon restarted on the
+    new version)
+  - Done when: `dagger call smoke` is green for both distributions with a local throwaway tag
+  - _Boundary: .dagger/smoke.go (two new groups), .dagger/pins.go_
+  - _Requirements: 1.3, 1.4, 1.6, 11.2_
+- [ ] 1.4 The smoke proves the KDE package; the checker runs per file
+  - New group: files and modes; the system autostart entry edited locally survives a
+    reinstall, and a per-user disabling entry in a home directory is untouched by it;
+    installation against a base of another version is refused; removal takes the autostart
+    away and leaves the base, its services and a running daemon; the tray's headless
+    exercise runs after this package's install
+  - The package checker runs once per package file at the committed threshold
+  - Done when: `dagger call smoke` is green for both distributions with a local throwaway tag
+  - _Boundary: .dagger/smoke.go (KDE group, group 8, lintian step), packaging/kde/lintian-overrides_
+  - _Requirements: 2.2, 2.4, 2.5, 11.2, 11.3_
+- [ ] 1.5 The release publishes every package
+  - The release job's asset list is derived from one list of packages and binaries with
+    their sidecars and fails when one is missing
+  - Done when: `dagger call actionlint` is green, and `dagger call deb-release` for a
+    throwaway tag returns a directory holding the base and KDE packages with their sidecars
+    (the two binaries and their sidecars are the unchanged `release-build` lane's output,
+    which the publish job's list names beside them)
+  - _Boundary: .github/workflows/release.yml, .dagger/smoke.go (DebRelease)_
+  - _Requirements: 11.1_
+- [ ] 1.6 (P) The pass-through verb
+  - `snitch api` sends the request lines given as arguments (or on standard input) to the
+    daemon and prints every reply line; with a follow flag it stays connected and prints
+    pushed lines until interrupted; it refuses a socket not owned by root, like the other
+    one-shot verbs; exit 1 when the daemon is down; layer pins updated
+  - Done when: against the stand-in daemon a status request prints one reply line and a
+    subscribe with the follow flag prints an event the stand-in emits
+  - _Boundary: cmd/snitch/apiverb.go, cmd/snitch/apiverb_test.go, cmd/snitch/main.go, cmd/snitch/pins_test.go, docs/tui.md (verb line)_
+  - _Requirements: 12.2_
+- [ ] 1.7 The front-end guide and its runnable example
+  - `docs/frontends.md`: connect, read the state, subscribe, which events are questions (the
+    policy in words), answer with a rule, find the operator, what a front end must never do,
+    the daemon's last word, and the stability statement for documented facts
+  - `scripts/frontend-example.sh`: a complete minimal front end using only the base package
+    (shows the state, answers one question with a block rule); a smoke group runs it against
+    the stand-in daemon with only the base installed
+  - A test asserts every request type the pinned allowlist grants a front-end package is
+    described in the guide
+  - Done when: that test and the new smoke group are green
+  - _Boundary: docs/frontends.md, scripts/frontend-example.sh, .dagger/smoke.go (example group), cmd/snitch/guide_test.go_
+  - _Depends: 1.3, 1.6_
+  - _Requirements: 12.1, 12.2, 12.3, 12.4, 12.5_
+- [ ] 1.8 Install documentation
+  - README: headless install, the package to add for Plasma, that the Hyprland package
+    follows, other desktops use the terminal client and the front-end guide; `docs/tray.md`,
+    `docs/ci-debs.md` and the steering files state the package split
+  - Done when: the README's install section names the packages and links the guide
+  - _Boundary: README.md, docs/tray.md, docs/ci-debs.md, .kiro/steering/*.md, CLAUDE.md_
+  - _Depends: 1.7_
+  - _Requirements: 11.5, 12.6_
+
+- [ ] 2. Increment 2: every connection names its program
+- [ ] 2.1 The socket-owner iterator and its miss counter
+  - A separate read-only kernel object that walks tasks' open files and emits, for each
+    socket, its cookie and its owner's process id and executable identity; record layout
+    pinned by size and offset contracts
+  - The main program's counter set grows by one (owner misses): the count contract, the
+    daemon's counter name table and the bindings change together; the slot lands after the
+    four contract slots (index 8), so the daemon stops splitting the section by position
+    and names every index
+  - Done when: `dagger call bindings` reports no difference, the layout test for the new
+    record is green, and `go test ./cmd/snitchd ./internal/bpf` is green with nine counters
+  - _Boundary: bpf/owners.bpf.c, bpf/snitch.bpf.c (counter enum only), bpf/contract.h, .dagger/linters.go (cppcheck list), internal/bpf/gen.go, internal/bpf (generated), internal/bpf/abi_test.go, cmd/snitchd/counters.go (name table, positional split)_
+  - _Requirements: 5.4_
+- [ ] 2.2 The table binds owners and stops saying unknown
+  - Parked bytes can be bound to an owner after the fact, with an origin of `inbound` or
+    `earlier`, served as an optional fact; bytes never bound stay in the entry they go to
+    today (wire program `unknown`, no path, no address), now marked with the origin
+    `unresolved`, which is what clients label `unidentified`; the wire program value is not
+    renamed
+  - The label `unidentified` is one exported constant in `internal/ask`, beside the existing
+    unknown constant
+  - An entry carries the process name of its last event as an optional fact (`comm`), with
+    an example in the API document
+  - Parked bytes age by owner lookups, not by sweeps: a cookie is booked to the unresolved
+    entry by the second lookup that does not find it and survives the first (today two prune
+    calls send it to `unknown`, sooner than the first 10-second lookup); the daemon counts
+    the lookups on the table, so the table stays testable without the iterator
+  - `internal/api/types.go` is near the 300-line cap: its reply-view types (rules summary,
+    rule, program, observation, DNS status) move unchanged into a new
+    `internal/api/views.go`, and the fact types this spec adds go into a new
+    `internal/api/facts.go`
+  - Done when: table tests show a parked cookie bound late keeps all its bytes under the
+    owner, an entry carries its `comm`, a parked cookie survives one missed lookup and is
+    booked by the second, and the status without the new facts is byte-identical to the
+    golden
+  - _Boundary: internal/api/table.go, internal/api/bytes.go, internal/api/types.go, internal/api/views.go, internal/api/facts.go, internal/ask/question.go (the constant), their tests, examples/api.md, docs/frontends.md (origin and comm lines)_
+  - _Requirements: 5.3_
+- [ ] 2.3 The daemon resolves owners
+  - While cookies are parked, at most every 10 seconds, the daemon runs the iterator, names
+    each owner from the loaded programs or its path, and binds; a cookie two lookups did not
+    find is counted in the daemon, and that count is served under the name `owner_miss` in
+    the kernel counter section in place of the reserved slot's zero (2.1); a failed load of
+    the iterator is logged once and the counters gain an `owners` section that reports it
+    unavailable with the reason; an unavailable iterator is a lookup that found nothing, so
+    parked bytes still become `unidentified` after two of them
+  - `inbound` is told from `earlier` from the host's own socket table, read by the daemon at
+    each lookup: an established TCP socket whose local port is one some socket listens on is
+    inbound (the reply side of a connection a peer opened); every other socket found existed
+    before the daemon started and is `earlier`
+  - `snitchd status` prints the owner-miss count and whether the iterator is available
+  - Done when: with a stubbed iterator, tests show binding, the miss counter, the rate limit,
+    `inbound` and `earlier` from a fixture socket table, and the unavailable state; the
+    status verb prints the new line
+  - _Boundary: cmd/snitchd/owners.go, cmd/snitchd/owners_test.go, cmd/snitchd/counting.go, cmd/snitchd/counters.go, cmd/snitchd/api.go, cmd/snitchd/jobs_split.go, cmd/snitchd/daemon.go (one call), cmd/snitchd/follow.go, cmd/snitchd/ctl_status.go, internal/status/status.go, internal/status/status_split_test.go, internal/api/types.go, examples/api.md, docs/daemon.md, docs/frontends.md (fact line)_
+  - _Depends: 2.1_
+  - _Requirements: 5.3, 5.4_
+- [ ] 2.4 Every event carries a path
+  - Every event of a program outside the rules file carries its path, from the kernel, the
+    live process, or a new cache by executable identity; an event with no path at all keeps
+    its process name (the kernel's existing no-executable counter already counts these);
+    learned observations use the same naming
+  - Done when: pump tests show the path from the cache for a process that has exited, and
+    the learned file naming such a program by path
+  - _Boundary: cmd/snitchd/pathcache.go, cmd/snitchd/events.go, cmd/snitchd/apievent.go, cmd/snitchd/learn.go, their tests_
+  - _Requirements: 5.1_
+- [ ] 2.5 The terminal UI shows paths and the unidentified row
+  - Overview and egress graph show a configured name or the executable path; an entry
+    without a path shows `unidentified` with the entry's `comm` (its process name); inbound
+    and earlier origins are marked; no row is titled `unknown`
+  - Named golden edits: the overview and graph goldens that contain the `unknown` bucket
+  - Done when: `go test ./internal/table ./internal/tui` is green with the updated goldens
+  - _Boundary: internal/table/tree.go, internal/table/egress.go, internal/table/origin.go, internal/tui/origin.go, internal/tui/feed.go (one call), goldens_
+  - _Requirements: 5.2, 5.3_
+- [ ] 2.6 (P) The tray shows paths and the unidentified row
+  - The tray's menu and questions name programs the same way
+  - Done when: `go test ./internal/tray` is green with a path-named and an unidentified entry
+  - _Boundary: internal/tray_
+  - _Depends: 2.2_
+  - _Requirements: 5.2_
+- [ ] 2.7 The owners root check on the dev VM, run by the operator
+  - `scripts/root-checks.sh` gains a monitor-mode step: a listener answering a client and a
+    connection opened before the daemon started; it asserts the owners iterator is loaded
+    and, over the API, that both are named with their origin and no entry has an empty path
+    without the `unidentified` marking
+  - Done when: the operator's pasted run is recorded in the notes
+  - _Boundary: scripts/root-checks.sh_
+  - _Requirements: 5.4, 11.7_
+
+- [ ] 3. Increment 3: the process trace
+- [ ] 3.1 The trace in the kernel event, decoded
+  - The event record gains eight ancestor slots, a length and a cut flag; a bounded,
+    lock-free walk fills them after the verdict is fixed and only for a reserved record; a
+    failed read ends the walk; the ring buffer doubles; size and offset contracts updated;
+    bindings regenerated
+  - In the same task the daemon's exact-size decoder and its fuzz target follow the new
+    size and expose the raw slots, so the daemon keeps decoding events
+  - Done when: `dagger call bindings` reports no difference, the layout test pins 472 bytes,
+    `go test ./cmd/snitchd` is green with decoder cases for 0, 3 and 8 slots and the cut
+    flag, and the diff adds no line before the verdict assignment
+  - _Boundary: bpf/snitch.bpf.c, bpf/contract.h, internal/bpf/gen.go, internal/bpf (generated), internal/bpf/abi_test.go, cmd/snitchd/decode.go, cmd/snitchd/decode_test.go, cmd/snitchd/fuzz_test.go_
+  - _Requirements: 5.5, 6.1, 6.3, 6.5, 6.6_
+- [ ] 3.2 Name and serve the trace
+  - Ancestors are named from the loaded programs and the path cache of 2.4; events and table
+    entries serve the trace and the cut flag as optional facts; the API document gains the
+    example
+  - Done when: pump tests show a named three-level trace for an exited process, and events
+    without a trace are byte-identical to today's golden
+  - _Boundary: cmd/snitchd/trace.go, cmd/snitchd/apievent.go, internal/api/types.go, internal/api/table.go, examples/api.md, docs/frontends.md (fact line)_
+  - _Depends: 2.4_
+  - _Requirements: 6.1, 6.2, 6.4, 11.8_
+- [ ] 3.3 The trace in the terminal UI and the tray
+  - One shared rendering (innermost first, a cut marker); the terminal UI shows it in the
+    overview's existing detail pane for the selected row, rendered in a new file with a
+    one-line hook in the overview; the tray puts it in the notification body
+  - Done when: goldens for a three-level and a cut trace are green in both packages
+  - _Boundary: internal/ask/trace.go, internal/tui/trace.go, internal/tui/overview.go (one call), internal/tray/questions.go, internal/sni/notify.go, goldens_
+  - _Requirements: 6.4_
+- [ ] 3.4 The root check on the dev VM, run by the operator
+  - The root check's step of 2.7 gains a loop of short-lived clients; it asserts over
+    `scripts/tui-check.sh`'s screen that no row is titled `unknown`, a trace of at least
+    three levels for an exited client, and prints the lost-event counter for the same load
+    on the previous release and on this one
+  - Done when: the operator's pasted run is recorded in the notes with the lost-event rate
+    not above the previous release's
+  - _Boundary: scripts/root-checks.sh, scripts/tui-check.sh_
+  - _Depends: 2.5_
+  - _Requirements: 5.4, 5.5, 6.2, 11.7_
+
+- [ ] 4. Increment 4: the terminal question and the Hyprland package
+- [ ] 4.1 Configuration keys for the question
+  - The user configuration reads the terminal command as an argument list (no default: an
+    unset terminal is the cannot-start case, and the shipped snippets pass one whose window
+    class is `snitch-ask`), the temporary
+    period (default 15 minutes), the snooze period (default 10 minutes) and the character
+    set (auto or ascii); the question queue takes its snooze period as a parameter
+  - Done when: configuration tests cover defaults, valid values and rejected values, and the
+    tray's behaviour with the default snooze is unchanged
+  - _Boundary: internal/conf, internal/ask/queue.go, their tests_
+  - _Requirements: 4.5_
+- [ ] 4.2 The wire and merge side of temporary rules
+  - The rule-addition request accepts a time-to-live between 1 minute and 24 hours and
+    rejects others; the rule merge takes a third source, applied after the overlay and named
+    `temporary`; the status type gains the write-gate fact, declared and never set, and a
+    named constant for the first version that accepts a time-to-live (the version of the
+    release that ships increment 4; set when that release is cut, `1.4.0` until then)
+  - Done when: codec tests cover the range, merge tests the order file, overlay, temporary,
+    and the status golden is unchanged
+  - The existing two-source merge keeps its signature; the third source is a new variant
+  - _Boundary: internal/api/types.go, internal/api/codec.go, internal/rules (merge variant), their tests, examples/api.md, docs/frontends.md (the ttl line)_
+  - _Requirements: 4.4, 4.13_
+- [ ] 4.3 The temporary rule store in the daemon
+  - A rule added with a time-to-live is kept apart from the overlay with an absolute
+    deadline, persisted, and dropped at the deadline by a job under the daemon's one runner;
+    rules past their deadline at start are dropped before the first load; a corrupt state
+    file is moved aside
+  - Done when: tests show expiry at the deadline, expiry across a restart, the corrupt-file
+    path, and a rule without a time-to-live landing in the overlay byte-identically
+  - _Boundary: cmd/snitchd/temporary.go, cmd/snitchd/temporary_test.go, cmd/snitchd/apiwrite_rules.go, cmd/snitchd/state.go (merge call), cmd/snitchd/jobs_split.go_
+  - _Requirements: 4.4_
+- [ ] 4.4 The question model
+  - A pure model of one question: program, destination with name, protocol and port, verdict
+    so far, trace; block, block temporarily and later keys; the allow keys only when the
+    status carries the write-gate fact; the temporary keys only when the daemon's version
+    supports a time-to-live; keys ignored for the first 0.6 seconds; a reader sees the facts
+    and who may answer; a refusal shows the daemon's reason and stays open; closing as
+    answered when a rule now covers the question; and the selection of the oldest undecided
+    question from a snapshot and the rules
+  - No request other than a rule addition can leave the model; layer pins updated
+  - Done when: model tests cover every key, the gate, reader, refusal, allow keys inert
+    without the fact, temporary keys absent on an older version, covered-closes, and the
+    oldest-pending selection skipping covered keys
+  - `cmd/snitch/pins_test.go` is near the 300-line cap: its guard helpers and their test
+    move unchanged into a new `cmd/snitch/pins_guards_test.go` before the new package is
+    pinned
+  - _Boundary: internal/popup, internal/ask/rule.go (temporary variant), cmd/snitch/pins_test.go, cmd/snitch/pins_guards_test.go, docs/frontends.md_
+  - _Requirements: 4.1, 4.3, 4.6, 4.8, 4.9, 4.12, 4.13_
+- [ ] 4.5 The ask verb
+  - `snitch ask` shows the question for a given key, or the oldest pending one, in the
+    current terminal; says so and exits successfully when nothing is pending; exits as
+    answered when the rules change to cover its question; distinct exit codes for answered,
+    later and daemon down
+  - Done when: end-to-end tests against the stand-in cover answer, temporary answer, later,
+    nothing pending, covered by a rule added elsewhere, and daemon down
+  - _Boundary: cmd/snitch/ask.go, cmd/snitch/ask_test.go, cmd/snitch/main.go, internal/term (popup adapter), internal/client/clienttest, cmd/snitch/pins_test.go, docs/tui.md (verb line)_
+  - _Requirements: 3.6, 4.3, 4.4, 4.7_
+- [ ] 4.6 The watcher
+  - `snitch watch` turns events into questions with the existing policy, queues them, opens
+    one at a time in the configured terminal by starting the ask verb with the question's
+    key, and settles by the child's exit code; when the rules change it settles queued
+    questions a rule now covers; a terminal that cannot start leaves the question queued
+    with one log line; a lost daemon pauses and resumes; one watcher per user
+  - The terminal comes from the user configuration, or from `-terminal` arguments on the
+    watcher's command line, which override it (everything after `-terminal` is the argument
+    list; this is how the shipped snippets supply one); with neither, the cannot-start path
+    applies
+  - The only package that starts a process is the new launcher; the command is an argument
+    list, never a shell string; layer pins updated, with a negative test that a trial
+    request literal in the question model or the watcher fails the pins
+  - Done when: tests with a stub terminal show one question at a time, queue order, snooze
+    after later, covered-settles, the `-terminal` override, the failed-start path with no
+    terminal at all, reconnect, and a second watcher exiting 1
+  - _Boundary: cmd/snitch/watch.go, cmd/snitch/watch_test.go, internal/spawn, cmd/snitch/main.go, cmd/snitch/pins_test.go, cmd/snitch/imports_test.go, docs/tui.md (verb line)_
+  - _Requirements: 4.1, 4.2, 4.5, 4.10, 4.11, 4.12, 12.4_
+- [ ] 4.7 (P) The tray closes its open question when the rules change
+  - On the daemon's rules-changed line the tray, which already flushes its waiting
+    questions, also closes the open notification; it sends no new request type (a question
+    still undecided is asked again by the next event)
+  - Done when: a model test delivers the rules-changed line while a note is open and the
+    close effect is emitted without a rule being written
+  - _Boundary: internal/tray/discard.go, internal/tray/questions.go, internal/sni/notify.go, their tests_
+  - _Requirements: 3.6_
+- [ ] 4.8 (P) The Hyprland snippets and bar example
+  - Two compositor snippets with the same behaviour, one for the `.conf` syntax (0.53) and
+    one for the Lua syntax (0.57): start the watcher at session start, bind one key to the
+    pending question and one to the terminal UI, float and centre windows of the question's
+    class; a status-bar example with the state module and the tray module
+  - Both start the watcher with `-terminal` and a terminal whose window class is
+    `snitch-ask`, and bind the pending question through the same terminal and class
+  - Both carry the tray's start, `exec-once = snitch tray` in the `.conf` syntax and the
+    same start in the Lua file's own syntax, commented out (the question needs no tray); the
+    documentation says to enable it where the bar hosts a system tray
+  - A test reads both snippets and asserts each contains the watcher start with `-terminal`
+    and the class `snitch-ask`, both bindings, the window rule for that class, and that
+    neither names a KDE component
+  - Done when: that test is green
+  - _Boundary: packaging/hyprland/snitch.conf, packaging/hyprland/snitch.lua, packaging/hyprland/waybar-snitch.jsonc, internal/lsm/snippets_test.go_
+  - _Requirements: 3.2, 3.3, 4.1_
+- [ ] 4.9 The Hyprland package, built, smoked and released
+  - The third package: the three files of 4.8 under the shared data directory, depends on
+    the base at the same version, no relation to any KDE package, no maintainer script
+  - Smoke group on both distributions: files; both snippets checked by pattern against
+    their syntax; no relation to any KDE package in the package's metadata; refused against
+    a base of another version; removal leaves the base; installed together with the KDE
+    package without a file conflict; the package checker passes for it; the release list
+    gains it
+  - Done when: `dagger call smoke` is green for both distributions and the release output
+    directory holds three packages
+  - _Boundary: .dagger/deb.go (table entry), packaging/hyprland/control, .dagger/smoke.go (Hyprland group), .github/workflows/release.yml_
+  - _Depends: 4.6, 4.8_
+  - _Requirements: 3.1, 3.6, 11.1, 11.2, 11.3_
+- [ ] 4.10 Documentation of the question
+  - `docs/hyprland.md`: the one include line per syntax, the watcher, the question keys, the
+    bindings, the bar module, how the tray is started where the bar hosts one, what works
+    without a tray host or notification server, that no terminal is configured by default
+    and how to set one; `docs/tui.md` (prose around the
+    verb lines, and the configuration keys now read; `session` stays ignored) and the
+    front-end guide gain `watch`, `ask` and temporary answers; README
+    names the Hyprland package
+  - Done when: the README's install section names all three packages and links the page
+  - _Boundary: docs/hyprland.md, docs/tui.md, docs/frontends.md, README.md_
+  - _Requirements: 3.3, 3.5, 11.5_
+
+- [ ] 5. Increment 5: tunnel transport
+- [ ] 5.1 Recognising tunnel carriers
+  - The package's state, classification and facts, with the real process-table reader
+    written here behind an injected seam: a program holding
+    a tunnel device is a carrier; so is a program named in the operator's list (same
+    ownership rule as the operator file); a carrier's UDP to a non-local address on a port
+    other than 53 is transport, TCP only when the list says so; everything else is ordinary
+  - Done when: tests with fixtures for Tailscale, a userspace WireGuard, OpenVPN and a
+    non-carrier pass, including DNS and control-plane flows of a carrier staying ordinary
+  - _Boundary: internal/tunnel/carriers.go, tests_
+  - _Requirements: 7.1, 7.5, 7.8_
+- [ ] 5.2 Recognising flows that go through a tunnel
+  - A destination whose route leaves through a tunnel interface is classified as inner by
+    the state of 5.1, with the real route reader written here behind an injected seam;
+    lookups are cached per prefix; the presence of a kernel WireGuard
+    interface is reported as a note
+  - Done when: tests with an injected route source show inner, not inner, and cache reuse
+  - _Boundary: internal/tunnel/routes.go, tests_
+  - _Requirements: 7.4_
+- [ ] 5.3 The daemon marks tunnel traffic
+  - Events and entries carry the class as an optional fact, the status lists carriers,
+    interfaces and the note; no rule lookup or verdict reads the class; `docs/daemon.md`
+    documents the list file and what is not visible for kernel WireGuard; `snitchd status`
+    prints a `tunnels:` line with the same facts
+  - Done when: pump tests show a carrier's transport and an application's inner flow marked,
+    and identical verdicts with and without the tunnel state; the status verb prints the
+    new line
+  - _Boundary: cmd/snitchd/tunnelfacts.go, cmd/snitchd/events.go, cmd/snitchd/apievent.go, cmd/snitchd/api.go, cmd/snitchd/jobs_split.go, cmd/snitchd/follow.go, cmd/snitchd/ctl_status.go, internal/status/status.go, internal/status/status_split_test.go, internal/api/types.go, internal/api/table.go, examples/api.md, docs/daemon.md, docs/frontends.md (fact line)_
+  - _Requirements: 7.1, 7.3, 7.7_
+- [ ] 5.4 Counting once in the clients
+  - Totals and the egress graph exclude transport by default and the key `v` includes it
+    (`T` is the trial key and `t` the window key; neither is touched); the
+    overview lists transport marked as such and marks inner flows; no question is asked about
+    transport that is merely observed, a blocked one still asks; `docs/tui.md` names the key
+  - Done when: table and policy tests show the totals with and without transport and the
+    question rule; goldens for the marks are green
+  - _Boundary: internal/ask/question.go, internal/table/totals.go, internal/tui/tunnel.go, internal/tui/keys.go, internal/tui/model.go and update.go (the switch's state and handler), internal/tui/graph.go (one call), goldens, docs/tui.md (key line)_
+  - _Requirements: 7.2, 7.3, 7.4, 7.6_
+
+- [ ] 6. Increment 6: location and charts
+- [ ] 6.1 (P) The location reader
+  - A daemon-only package that opens the two database files from a directory, answers
+    country and network for a public address, nothing for local addresses, and reports
+    availability, reason, build date and attribution; files not owned by root or writable by
+    others are ignored with a reason; the reader does file I/O only
+  - Tests use two small fixture databases committed under the package's test data, with a
+    note recording how they were produced; no writer library enters the module
+  - The client binary's forbidden-import list gains the database library
+  - Done when: tests cover hit, miss, local, missing directory and wrong owner
+  - _Boundary: internal/geo/geo.go, internal/geo/testdata, go.mod, go.sum, cmd/snitch/imports_test.go_
+  - _Requirements: 8.1, 8.2, 8.4_
+- [ ] 6.2 The daemon serves location
+  - Fresh events, entries and learned observations carry country and network; a replaced
+    file is used without a restart; the status reports availability, date and attribution;
+    tunnel-inner addresses are labelled as such instead of located; `docs/daemon.md` names a
+    freely licensed database, its install and update commands and its attribution;
+    `snitchd status` prints a `geo:` line with the same facts
+  - Done when: pump tests show the facts present with a database and absent without one with
+    every other output unchanged, and a swapped file picked up; the status verb prints the
+    new line
+  - _Boundary: cmd/snitchd/geofacts.go, internal/geo/reload.go, cmd/snitchd/events.go, cmd/snitchd/apievent.go, cmd/snitchd/api.go, cmd/snitchd/config.go (directory flag), cmd/snitchd/jobs_split.go, cmd/snitchd/follow.go, cmd/snitchd/ctl_status.go, internal/status/status.go, internal/status/status_split_test.go, internal/api/types.go, internal/api/table.go, internal/rules/learn.go, examples/api.md, docs/daemon.md, docs/frontends.md (fact line)_
+  - _Depends: 5.3_
+  - _Requirements: 8.1, 8.3, 8.4, 8.5, 8.6_
+- [ ] 6.3 The series request
+  - A reader request returns sent and received bytes per step for a window, for all programs
+    (transport excluded unless asked) or one; minute steps up to an hour, hour steps beyond;
+    the reply says from when data exists and, in a boolean `recvCounted`, whether received
+    bytes are counted at all (`RecvCounted` in the design)
+  - Done when: tests cover both rings, one program, the transport switch, a window older
+    than the daemon, and the "received not counted" flag
+  - _Boundary: cmd/snitchd/apiseries.go, internal/api/series.go, internal/api/window.go, internal/api/dispatch.go, internal/api/codec.go (request type and its validation), internal/api/types.go, internal/client/clienttest (stand-in serves it), examples/api.md, docs/frontends.md (series line)_
+  - _Depends: 5.3_
+  - _Requirements: 10.1, 10.7_
+- [ ] 6.4 (P) The drawing canvas
+  - A pure canvas with braille and ASCII output, a line plot with axes, and sized marks
+    (not yet linked into the binary; 6.7 pins it)
+  - Done when: output goldens for both character sets are green
+  - _Boundary: internal/chart_
+  - _Requirements: 9.7, 10.1_
+- [ ] 6.5 (P) The land mask and country positions
+  - A generator turns the public-domain coastline and country data, committed beside it with
+    their sha256 recorded, into an embedded land mask and a table of country positions;
+    projection from latitude and longitude to a grid
+  - Done when: projection tests hit the four corners and known cities, and the committed
+    mask equals the generator's output from the committed input
+  - _Boundary: internal/geomap, tools/landmask_
+  - _Requirements: 9.1_
+- [ ] 6.6 Aggregations for the views
+  - From the client's table: traffic by country with the programs and destinations behind
+    each, an unlocated count, and traffic by protocol and port with well-known names and an
+    `other` remainder; each for all programs or one, each excluding tunnel transport unless
+    the include switch of 5.4 is on
+  - The new files name no bare `"tcp"` or `"udp"` literal (the client's pins refuse them):
+    the protocol words come from named constants in `internal/api`, which the pins do not
+    scan
+  - Done when: table tests cover both aggregations, the single-program filter, `other`, and
+    the transport switch
+  - _Boundary: internal/table/places.go, internal/table/protocols.go, internal/api (protocol constants), tests_
+  - _Depends: 5.4, 6.2_
+  - _Requirements: 7.2, 9.3, 9.5, 10.4, 10.5_
+- [ ] 6.7 Views, keys and help
+  - The terminal UI's two views become a set of five with a help overlay (the three new
+    ones as placeholders that 6.8–6.11 fill); one key each for map, bandwidth, protocols
+    and help, `a` for all programs in a chart, `c` to switch a chart's measure between
+    bytes and connections (held by the model beside the transport switch of 5.4) and
+    `[` `]` to step to the previous and next program; the existing keys and bar charts are
+    unchanged; the overview's key line points to the help; the new packages are pinned
+  - Named golden edit: the overview key line
+  - Done when: every existing golden except the named one is unchanged and the help overlay
+    lists every key in the key table
+  - _Boundary: internal/tui/model.go, screen.go, keys.go (all new keys of 6.8–6.11 are declared here, including program stepping), help.go, overview.go (key line), internal/term/input.go, cmd/snitch/pins_test.go, docs/tui.md (key lines)_
+  - _Depends: 6.4, 6.5_
+  - _Requirements: 10.6_
+- [ ] 6.8 The map view
+  - Land, one mark per location scaled by bytes or connections (`c` switches the measure),
+    allowed and denied distinguishable without colour and without extended characters, the
+    selected program's destinations only (`a` returns to all programs), the attribution
+    line, the transport switch, and a plain statement when location is unavailable
+  - Done when: goldens at 80x24 and 160x50 for filled, single-program and unavailable are
+    green, and one golden shows the marks in the connections measure
+  - _Boundary: internal/tui/viewmap.go, goldens_
+  - _Depends: 6.6_
+  - _Requirements: 7.2, 8.3, 9.1, 9.2, 9.4, 9.7_
+- [ ] 6.9 Mark selection and the map's fallback table
+  - The existing `up` and `down` keys move a selection between the marks, and the lines
+    under the map list the programs, destinations and amounts behind the selected mark (one
+    call from `nav.go`); below 24 rows, or with the character set `ascii`, the per-country
+    table replaces the map, in either measure, with its own cursor; destinations without a
+    known location are one count line in both
+  - Done when: goldens show a selected mark with its listing, the fallback table at 80x20
+    and in ASCII, and the unlocated count; every existing golden except those is unchanged
+  - _Boundary: internal/tui/viewmarks.go, internal/tui/nav.go (one call), goldens_
+  - _Depends: 6.8_
+  - _Requirements: 7.2, 9.3, 9.5, 9.6, 9.7_
+- [ ] 6.10 The bandwidth view
+  - A line chart of bytes per second for all programs or the selected one, stepping to the
+    next and previous program, advancing with the daemon's summaries, stating from when data
+    exists; sent always, received when the daemon counts it and otherwise the legend says
+    "received: not counted"; the transport switch applies
+  - Done when: goldens at 80x20 and 160x50 are green, with and without received bytes, and a model
+    test shows the chart advancing on a summary and switching program without leaving the view
+  - _Boundary: internal/tui/viewband.go, internal/tui/series.go, internal/client/client.go (series allowed like snapshot), cmd/snitch/pins_test.go (series request), docs/frontends.md (series line), goldens_
+  - _Depends: 6.3_
+  - _Requirements: 7.2, 10.1, 10.2, 10.3, 10.7_
+- [ ] 6.11 The protocol view
+  - Bars by protocol and port for the window, by bytes or connections (`c` switches the
+    measure), for all programs or the selected one; the transport switch applies; a
+    `since HH:MM` line when the daemon started later than the window (the status's
+    `started`), as the bandwidth chart has
+  - Done when: goldens at 80x20 and 160x50 are green, one of them with the `since` line and
+    one in the connections measure
+  - _Boundary: internal/tui/viewproto.go, goldens_
+  - _Depends: 6.6_
+  - _Requirements: 7.2, 10.4, 10.5, 10.7_
+- [ ] 6.12 Country and network beside the destination
+  - The overview's destination rows and the question show country and network when known
+  - Done when: goldens with and without location are green in both packages
+  - _Boundary: internal/tui/place.go, internal/tui/overview.go (one call), internal/popup, goldens_
+  - _Depends: 4.4, 6.2_
+  - _Requirements: 8.7_
+- [ ] 6.13 Documentation of the views
+  - `docs/tui.md`: prose for the three views, the help overlay, the map's fallback and
+    attribution, the "received: not counted" legend; README text samples of the views
+  - Done when: `docs/tui.md` has a section per view and the README links them, with
+    `go test ./cmd/snitch` (the documentation test) still green
+  - _Boundary: docs/tui.md, README.md_
+  - _Requirements: 11.5_
+- [ ] 6.14 The inbound byte counter in the kernel (gated: needs the operator's go)
+  - A separate kernel object on the inbound path that adds packet lengths to a per-socket
+    map and passes every packet through a single return, reading no rule, mode or kill
+    state; bindings regenerated
+  - Done when: `dagger call bindings` reports no difference and a source test asserts the
+    object has exactly one return statement and no reference to the rules, control or kill maps
+  - _Boundary: bpf/counters.bpf.c, .dagger/linters.go (cppcheck list), internal/bpf/gen.go, internal/bpf (generated), internal/bpf/abi_test.go_
+  - _Requirements: 10.1_
+  - _Blocked: gated; the operator gave no go on 2026-11-28_
+- [ ] 6.15 The daemon counts received bytes (gated with 6.14)
+  - Attached only with its daemon flag; a load or attach failure is logged once and leaves
+    everything else running; the sweep adds received bytes to entries, buckets, summaries
+    and the series, which then reports them as counted
+  - Done when: tests with a stubbed map show received bytes in entries and series, and the
+    failure path leaves sent-byte counting intact
+  - _Boundary: cmd/snitchd/counting.go, cmd/snitchd/countin.go, cmd/snitchd/config.go, cmd/snitchd/jobs_split.go, internal/api/bytes.go, internal/api/window.go, internal/api/types.go, internal/api/table.go, examples/api.md, docs/frontends.md (bytesRecv line)_
+  - _Requirements: 10.1_
+  - _Blocked: gated; the operator gave no go on 2026-11-28_
+- [ ] 6.16 The inbound counter's root check, run by the operator (gated with 6.14)
+  - `scripts/root-checks.sh` gains a monitor-mode step that attaches the counter, keeps an
+    inbound SSH session and an RDP connection open through it, and shows received bytes rising
+  - Done when: the operator's pasted run is recorded in the notes with both sessions intact
+  - _Boundary: scripts/root-checks.sh_
+  - _Requirements: 10.1, 11.7_
+  - _Blocked: gated; the operator gave no go on 2026-11-28_
+
+- [ ] 7. Close-out
+- [ ] 7.1 Documentation cross-check
+  - A test compares the optional facts and request types in the API types with
+    `examples/api.md`; the front-end guide lists the new facts; steering and roadmap point
+    the superseded items (`headless-deb`, `popups-trace`, `unknown-bucket`,
+    `vpn-double-count`, `geoip-charts`) to this spec; the named constant of 4.2 (the first
+    release that accepts a time-to-live) is checked against the version this spec ships as
+  - Done when: that test is green and the roadmap has no open item this spec delivered
+  - _Boundary: internal/api/doc_test.go, examples/api.md, docs/frontends.md, .kiro/steering/*.md, CLAUDE.md_
+  - _Requirements: 11.8, 12.5_
+- [ ] 7.2 The whole tree is clean
+  - Done when: `gofmt -l .` prints nothing and `go vet ./...`, `go test -race ./...`,
+    `sh scripts/caps.sh`, `dagger call lint-all`, `dagger call bindings` and the smoke on
+    both distributions are green
+  - _Requirements: 11.2, 11.3, 11.6_
+- [ ] 7.3 Host checks, run by the operator
+  - `scripts/split-check.sh` (read-only apart from the operator's answers): on chandali with
+    the base and the KDE package, the tray appears after login and `snitch ask` answers a
+    question; on a Hyprland host without KDE, on each of the two configuration syntaxes, the
+    include line starts the watcher in later sessions, the binding opens a floating
+    question, the bar shows the state and, with a tray module, the tray icon; with neither
+    tray host nor a notification server the question still works
+  - Done when: the three pasted runs (chandali, Hyprland 0.53, Hyprland 0.57) are recorded in the notes
+  - _Boundary: scripts/split-check.sh_
+  - _Requirements: 2.2, 3.2, 3.4, 3.5, 11.7_
+
+## Implementation Notes
+
+- Provenance: the plan went through six independent sanity reviews over three sessions
+  (15, 6, 2, 2, 1 and 1 blocking findings, each round's repairs confirmed by the next). The
+  last repair (the measure key `c`, the map view split into 6.8 and 6.9) is unreviewed; the
+  operator approved the plan as written on 2026-11-28 and decided the inbound byte counter
+  stays gated.
+- The controller (kiro-impl) dispatches one implementer and one independent reviewer per
+  sub-task. A task whose "Done when" needs the operator's pasted run (2.7, 3.4, 7.3) is
+  implemented up to its script and then carries `_Blocked: awaiting the operator's run_`
+  until that run is recorded here.
