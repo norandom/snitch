@@ -1,0 +1,29 @@
+Package: snitch-kde
+Version: (injected by the deb assembly)
+Installed-Size: (injected by the deb assembly)
+Architecture: all
+Maintainer: Marius Ciepluch <wishinet@gmail.com>
+Homepage: https://github.com/norandom/snitch
+Section: net
+Priority: optional
+Depends: snitch (= (injected by the deb assembly))
+Recommends: default-dbus-session-bus | dbus-session-bus
+Suggests: plasma-workspace, breeze-icon-theme
+Breaks: snitch (<< 1.3.0)
+Replaces: snitch (<< 1.3.0)
+Description: KDE Plasma tray for snitch, started with the session
+ The KDE front end of snitch for a Plasma desktop: the system tray item
+ that asks about a connection the rules do not cover and shows what the
+ daemon sees. The package ships the same desktop entry twice: an autostart
+ entry under /etc/xdg that every XDG session starts at login, Plasma
+ included, and a launcher entry for the application menu. The tray itself
+ is the snitch command of the snitch package, which this package depends on
+ at the same version. The tray talks to the daemon over its local socket
+ and writes a rule only on an explicit click, so it enforces nothing and
+ cannot weaken a fail-safe. The package runs no maintainer script: it
+ starts, stops and enables nothing and changes no mode. The autostart
+ entry is a regular file, so it leaves with the package and comes back
+ with every install; an edit of it is replaced on upgrade, so a
+ system-wide change belongs in a site or user autostart directory, which
+ overrides it. A user who does not want the tray disables the entry for
+ their own account in ~/.config/autostart, which no package touches.

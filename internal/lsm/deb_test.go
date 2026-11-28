@@ -1,11 +1,13 @@
 // deb_test.go: the headless base package, pinned over its inputs as text
 // (desktop-split 1.1; requirements 1.1, 1.2, 1.5). The deb is assembled by the
-// pipeline module from packaging/ and from two scripts in .dagger/, which this
+// pipeline module from packaging/ and from the scripts in .dagger/, which this
 // package cannot import, so these tests read those files the way cmd/snitch's
 // pins read sources: the control metadata, the tree script and the payload
 // table of the fresh-install smoke must agree that nothing of a desktop ships
-// in `snitch`. The desktop parts are snitch-kde's. A red test here stops a
-// package from being built wrong; it never touches a connection.
+// in `snitch`. The desktop parts are snitch-kde's (debkde_test.go); the tree
+// scripts are read with debtree_test.go's readers, the base being the package
+// table's row. A red test here stops a package from being built wrong; it
+// never touches a connection.
 package lsm
 
 import (
@@ -19,9 +21,6 @@ const (
 	controlRelPath = "../../packaging/control"
 	debGoRelPath   = "../../.dagger/deb.go"
 	smokeGoRelPath = "../../.dagger/smoke.go"
-	// changelogRelPath is the one payload file the tree script generates
-	// instead of installing it, so no install line names it.
-	changelogRelPath = "usr/share/doc/snitch/changelog.Debian.gz"
 )
 
 // repoText reads a repository file the package ships or is built from. The
@@ -102,122 +101,11 @@ func controlFields(t *testing.T, text string) map[string]string {
 	return fields
 }
 
-// treeRootLines are the tree script's command lines that may name the bare
-// root /pkg, pinned word for word; both leave the tree's contents alone (cd
-// changes the directory, the find stamps mtimes). Any other line that names
-// the root fails baseTreeScript.
-var treeRootLines = []string{
-	"cd /pkg",
-	`find /pkg -exec touch -h -d "@$SOURCE_DATE_EPOCH" {} +`,
-}
-
-// baseTreeScript reads the base package's tree script, fails the test on the
-// bare root /pkg outside treeRootLines (`cp -a /src/desktop/. /pkg` and
-// `tar -C /pkg -xf` write paths no /pkg/... scan sees), and returns the
-// script's command lines, comments and blank lines dropped.
-func baseTreeScript(t *testing.T) []string {
+// baseTree is the base package's tree script as it runs: the lines of its
+// payload followed by the recipe every package shares (debtree_test.go).
+func baseTree(t *testing.T) []string {
 	t.Helper()
-	script := rawConst(t, repoText(t, debGoRelPath), "debTreeScript")
-	var lines []string
-	for _, line := range strings.Split(script, "\n") {
-		if trimmed := strings.TrimSpace(line); trimmed == "" || strings.HasPrefix(trimmed, "#") {
-			continue
-		}
-		if !slices.Contains(treeRootLines, line) && slices.ContainsFunc(rootWords(line), isBareRoot) {
-			t.Fatalf("the tree script names the bare root /pkg on a line that may write into it: %q", line)
-		}
-		lines = append(lines, line)
-	}
-	return lines
-}
-
-// rootWords returns the words of one command line that start with the tree
-// root /pkg, quotes removed: where the line addresses the tree.
-func rootWords(line string) []string {
-	var words []string
-	for _, word := range strings.Fields(line) {
-		if word = strings.Trim(word, `"'`); strings.HasPrefix(word, "/pkg") {
-			words = append(words, word)
-		}
-	}
-	return words
-}
-
-// isBareRoot applies to a word of rootWords: the root with no path under it.
-func isBareRoot(word string) bool { return !strings.HasPrefix(word, "/pkg/") }
-
-// treePaths lists the /pkg/... words of the tree script's command lines as
-// paths relative to the tree, directories and DEBIAN members included. Only
-// absolute paths are seen: what the script writes through a relative path
-// after `cd /pkg` is not listed.
-func treePaths(lines []string) []string {
-	var paths []string
-	for _, line := range lines {
-		for _, word := range rootWords(line) {
-			if path, ok := strings.CutPrefix(word, "/pkg/"); ok {
-				paths = append(paths, path)
-			}
-		}
-	}
-	return paths
-}
-
-// treePayload lists the files the tree script installs outside DEBIAN (the
-// repository's own files and the proof's binaries) plus the changelog it
-// generates: the payload as the smoke's table sees it.
-func treePayload(t *testing.T, lines []string) []string {
-	t.Helper()
-	var files []string
-	for _, line := range lines {
-		if !strings.HasPrefix(line, "install -m ") {
-			continue
-		}
-		words := strings.Fields(line)
-		dest := words[len(words)-1]
-		if !strings.HasPrefix(dest, "/pkg/DEBIAN/") {
-			files = append(files, strings.TrimPrefix(dest, "/pkg/"))
-		}
-	}
-	if len(files) == 0 {
-		t.Fatal("the tree script installs no file: the scan read nothing")
-	}
-	return append(files, changelogRelPath)
-}
-
-// freshInstallTable lists the paths of the payload table the fresh-install
-// smoke walks: one `mode path` line each, inside its PAYLOAD heredoc.
-func freshInstallTable(t *testing.T, script string) []string {
-	t.Helper()
-	_, body, ok := strings.Cut(script, "done <<'PAYLOAD'\n")
-	if !ok {
-		t.Fatal("the fresh-install smoke no longer walks a PAYLOAD table; this test reads it as text")
-	}
-	table, _, ok := strings.Cut(body, "\nPAYLOAD\n")
-	if !ok {
-		t.Fatal("the fresh-install smoke's PAYLOAD table never ends")
-	}
-	var paths []string
-	for _, line := range strings.Split(table, "\n") {
-		_, path, _ := strings.Cut(line, " ")
-		paths = append(paths, path)
-	}
-	if len(paths) == 0 {
-		t.Fatal("the fresh-install smoke's payload table is empty: the scan read nothing")
-	}
-	return paths
-}
-
-// assertNoDesktopPath fails naming the first path that is a desktop file: a
-// launcher or autostart entry lives under /usr/share/applications or /etc/xdg,
-// and the desktop entry format is how both are written.
-func assertNoDesktopPath(t *testing.T, where string, paths []string) {
-	t.Helper()
-	for _, path := range paths {
-		if strings.HasPrefix(path, "etc/xdg/") || strings.HasPrefix(path, "usr/share/applications/") ||
-			strings.HasSuffix(path, ".desktop") {
-			t.Fatalf("%s ships %s: the base package holds nothing of a desktop", where, path)
-		}
-	}
+	return treeScript(t, debRowNamed(t, "snitch"))
 }
 
 // TestDebControlRelationsAreHeadless (1.2): the base package declares no
@@ -260,7 +148,7 @@ func TestDebControlDescribesTheHeadlessBase(t *testing.T) {
 // other session file. The payload it must keep is required as well: a scan
 // that read nothing would pass the first check for the wrong reason.
 func TestDebBaseTreeHasNoDesktopFile(t *testing.T) {
-	paths := treePaths(baseTreeScript(t))
+	paths := treePaths(baseTree(t))
 	for _, want := range []string{"usr/local/sbin/snitchd", "usr/bin/snitch", "etc/snitch/rules.toml"} {
 		if !slices.Contains(paths, want) {
 			t.Fatalf("the tree script no longer names /pkg/%s: it read %q", want, paths)
@@ -274,7 +162,7 @@ func TestDebBaseTreeHasNoDesktopFile(t *testing.T) {
 // exactly the payload the tree installs, and like the tree it names nothing
 // of a desktop.
 func TestDebFreshInstallTableFollowsTheTree(t *testing.T) {
-	tree := treePayload(t, baseTreeScript(t))
+	tree := treePayload(t, debRowNamed(t, "snitch"))
 	table := freshInstallTable(t, rawConst(t, repoText(t, smokeGoRelPath), "smokeFreshInstallScript"))
 	assertNoDesktopPath(t, "the fresh-install smoke's payload table", table)
 	slices.Sort(tree)
