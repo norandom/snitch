@@ -497,8 +497,13 @@ func Oldest(entries []api.Entry, r table.Rules, scope ask.Scope) (ask.Question, 
   binds `SUPER+N` to the pending question and `SUPER+SHIFT+N` to the TUI, and floats windows
   of class `snitch-ask`.
 - Smoke groups added: 11 base alone (no file under `/etc/xdg`, `/usr/share/applications`;
-  `apt-get install -s` of the base lists no `dbus`, `libx`, `libwayland`, `plasma` package);
-  12 upgrade from the released 1.2.0 deb; 13 KDE package (files, dependency refused at a
+  `apt-get install -s` of the base, simulated against an empty package status, lists no
+  `dbus`, `libx`, `libwayland`, `plasma` package; amended 2026-11-28 by the review of task
+  1.3: against the sibling's own status the scan is vacuous, because its boot install already
+  brings a session bus, so the group simulates a host with nothing installed and dies if
+  simulating the 1.2.0 deb does not list a dbus package);
+  12 upgrade from the released 1.2.0 deb (the group refuses a version not above 1.2.0, so
+  it can only ever prove an upgrade); 13 KDE package (files, dependency refused at a
   different version, removal leaves base and daemon); 14 Hyprland package (files, both
   snippets parse-checked by pattern, no KDE relation); 15 `scripts/frontend-example.sh`
   against the fake daemon with only the base installed (12.2). Lintian runs per file.
