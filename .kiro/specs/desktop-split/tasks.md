@@ -65,7 +65,7 @@ Rules for this spec:
     function contains no file under `/etc/xdg` or `/usr/share/applications`
   - _Boundary: packaging/control, packaging/conffiles, .dagger/deb.go, .dagger/smoke.go (group 2 table), internal/lsm/scripts_test.go_
   - _Requirements: 1.1, 1.2, 1.5_
-- [ ] 1.2 The package function builds the base and the KDE package
+- [x] 1.2 The package function builds the base and the KDE package
   - One tree per package from one function, written so a third package is one more table
     entry: the KDE package holds the autostart entry and the launcher entry,
     depends on the base at the same literal version, recommends a session bus, suggests
@@ -636,3 +636,9 @@ Rules for this spec:
   uncompressed KDE deb two error-class tags the base overrides; a non-conffile entry under
   `/etc` may add `file-in-etc-not-marked-as-conffile`, to be overridden with the design's
   justification).
+- 1.2: closed with the controller's two-build proof at d74cebb (tag v0.0.0-split, deleted
+  afterwards): `dagger call deb` (the pipeline) and a second, cache-free assembly of the same
+  tree scripts in the pinned `debian:forky` image, with the pipeline's own binaries, the
+  commit's epoch and the same version, give byte-identical files for both packages and their
+  sidecars (`snitch` fcc52c07..., `snitch-kde` b010abcd...); `dpkg-deb -f` shows every
+  relation. The KDE package's three lintian error-class tags are 1.4's overrides.
