@@ -536,7 +536,7 @@ a line for each.
   merge order file < overlay < temporary.
 - `tunnel`: fdinfo fixtures for tailscaled, openvpn, none; DNS and TCP of a carrier are not
   transport; the `tcp` list line; route cache.
-- `geo`: lookup against a small fixture MMDB built in the test; missing directory, wrong
+- `geo`: lookup against small fixture MMDB files committed as test data; missing directory, wrong
   owner, replaced file picked up; local address gives no place.
 - `api`: status and entry without the new facts are byte-identical to today's goldens;
   `series` over minute and hour rings, `From` later than the window.
@@ -581,11 +581,14 @@ module). Read-only except the answers the operator gives.
 
 ## Migration Strategy
 Six increments, each releasable alone:
-1. **Packages** (1, 2, 3 files, 11, 12): three debs, `snitch api`, guides. Release 1.3.0;
-   `snitch-kde` carries `Breaks`/`Replaces` for the moved launcher entry.
+1. **Packages** (1, 2, 11, 12): the base and `snitch-kde`, `snitch api`, guides. Release
+   1.3.0; `snitch-kde` carries `Breaks`/`Replaces` for the moved launcher entry.
+   `snitch-hyprland` is built and published from increment 4 on, because its snippets start
+   `snitch watch` and `snitch ask`.
 2. **Identity** (5): owners iterator, `unidentified`, paths shown.
 3. **Trace** (6): event layout, bindings, decoder.
-4. **Question** (4, 3.6): `watch`, `ask`, temporary rules; allow keys off until `write-gate`.
+4. **Question** (3, 4): `watch`, `ask`, temporary rules, the Hyprland package; allow keys
+   off until `write-gate`.
 5. **Tunnels** (7).
 6. **Location and charts** (8, 9, 10): geo, series, ingress counter (if approved), views.
 
