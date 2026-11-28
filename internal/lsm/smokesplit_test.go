@@ -252,10 +252,10 @@ func TestSmokeUpgradeKeepsTheFilesAndRestartsTheDaemon(t *testing.T) {
 }
 
 // TestSmokeNewGroupsEndWithTheirEvidence: the last command of each new group
-// is its closing say. A script exits with its last command's status, and both
+// is its closing say. A script exits with its last command's status, and the
 // groups end with checks that fail by design: a closing line elsewhere is a FAIL.
 func TestSmokeNewGroupsEndWithTheirEvidence(t *testing.T) {
-	for _, name := range []string{"smokeBaseAloneScript", "smokeUpgradeScript"} {
+	for _, name := range []string{"smokeBaseAloneScript", "smokeUpgradeScript", kdeScript} {
 		lines := strings.Split(strings.TrimSuffix(commands(smokeScript(t, name)), "\n"), "\n")
 		if last := lines[len(lines)-1]; !strings.HasPrefix(last, `say "`) {
 			t.Fatalf("%s ends with %q, want its closing say", name, last)

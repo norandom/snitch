@@ -1,11 +1,12 @@
 // The in-container deb smoke (ci-debs tasks 6.1-6.4, requirements 4.3, 4.4,
-// 5.3, 5.4; desktop-split task 1.3, requirements 1.3, 1.4, 1.6, 11.2): the
-// deb installed and driven for real in each contract distro's own userspace,
-// inside containers, from one `dagger call`. The assertions are the design's
-// groups - ci-debs' ten and desktop-split's eleventh and twelfth, the base
-// alone and the upgrade from the released 1.2.0 package - every one named in
-// the log as it passes or fails, and any failure exits non-zero naming its
-// group.
+// 5.3, 5.4; desktop-split tasks 1.3 and 1.4, requirements 1.3, 1.4, 1.6, 11.2,
+// 11.3): the debs installed and driven for real in each contract distro's own
+// userspace, inside containers, from one `dagger call`. The assertions are
+// the design's groups - ci-debs' ten and desktop-split's eleventh to
+// thirteenth: the base alone, the upgrade from the released 1.2.0 package, and
+// the KDE package, into which the tray's headless exercise (group 8) moved,
+// after its install - every one named in the log as it passes or fails, and
+// any failure exits non-zero naming its group.
 //
 // The mechanism was decided by probing, and the committed shape is what the
 // probes left standing:
@@ -55,8 +56,8 @@ import (
 // failing group is always named in the log. The EXIT trap removes the
 // sibling: a privileged container must never outlive its smoke run, whatever
 // the run's outcome. Every value the scripts parameterize rides the
-// environment (DISTRO, IMAGE, DEBFILE, PKGVER, and for the released 1.2.0
-// package the upgrade group starts from, OLDDEB_URL and OLDDEB_SHA256),
+// environment (DISTRO, IMAGE, DEBFILE, KDEFILE, PKGVER, and for the released
+// 1.2.0 package the upgrade group starts from, OLDDEB_URL and OLDDEB_SHA256),
 // never string interpolation - the debTreeScript rule, same reason.
 const smokeDriverScript = `#!/usr/bin/env bash
 set -uo pipefail
@@ -127,15 +128,20 @@ esac
 # driver's copy; the sibling never reaches back into the engine).
 docker cp "/deb/$DEBFILE" "$S:/deb.deb" || die "stage: the deb never reached the sibling"
 step "stage: $DEBFILE"
+docker cp "/deb/$KDEFILE" "$S:/kde.deb" || die "stage: the KDE package never reached the sibling"
+step "stage: $KDEFILE"
 docker cp /tmp/old.deb "$S:/old.deb" || die "stage: the released 1.2.0 deb never reached the sibling"
 step "stage: the released 1.2.0 deb, sha256 verified against the pin"
 
 # The tray exercise's props: the stand-in the module built (a pipeline tool,
 # never inside any package) and the repo's tray-check harness, staged beside
-# the installed package.
+# the installed package; and group 8's own script, which group 13 runs at the
+# install of the KDE package (the exercise belongs after the package whose
+# autostart entry starts the tray).
 docker exec "$S" install -d -m 0755 /smoke
 docker cp /smoke/fakedaemon "$S:/smoke/fakedaemon" || die "stage: the stand-in never reached the sibling"
 docker cp /smoke/tray-check.sh "$S:/smoke/tray-check.sh" || die "stage: the harness never reached the sibling"
+docker cp /smoke/groups/8-tray-headless.sh "$S:/smoke/8-tray-headless.sh" || die "stage: group 8's script never reached the sibling"
 docker exec "$S" chmod 0755 /smoke/fakedaemon
 
 # group runs one assertion group's script inside the sibling. The group's
@@ -158,31 +164,40 @@ group "4 trial-boot start" "4-trial-boot.sh"
 group "5 daemon journal signature" "5-daemon-journal.sh"
 group "6 installed-path check" "6-installed-check.sh"
 group "7 tray -version from PATH" "7-tray-version.sh"
-group "8 tray headless" "8-tray-headless.sh"
 group "9 boot setting" "9-boot-setting.sh"
-# Groups 11 and 12 run in the sibling after 9's purge, which leaves no trace
-# of the package - the state both begin from: a host without snitch, for the
-# base alone, and a host that never had the split packages, for the upgrade.
-# They run before the lintian step because that step judges the deb FILE in
+# Groups 11 to 13 run in the sibling after 9's purge, which leaves no trace
+# of the package - the state all three begin from: a host without snitch, for
+# the base alone; a host that never had the split packages, for the upgrade;
+# and the same host again, for the KDE package, which installs the base it
+# depends on and purges both at its end. Group 8, the tray's headless
+# exercise, runs from inside group 13 at the KDE package's install: the
+# exercise follows the files it needs to the package that ships them now. The
+# groups run before the lintian step because that step judges the deb FILES in
 # this driver, not the sibling, and stays the smoke's last word.
 group "11 base alone" "11-base-alone.sh"
 group "12 upgrade from 1.2.0" "12-upgrade.sh"
+group "13 KDE package" "13-kde-package.sh"
 
 # Group 10 runs HERE, not in the sibling: lintian judges the deb FILE against
 # the policy profile - no installed state involved - and this driver IS the
 # distro (same base image, same apt, its own lintian), which is what R5.4's
 # per-distro tags mean: forky's 2.144 and ubuntu's 2.129 each render their own
-# verdict over the one published deb. The committed threshold is --fail-on
-# error: an error-class tag fails the smoke (after the package's own shipped
-# overrides are honored - overrides live inside the deb, lintian reads them
-# from there), while warnings and info print for the record the docs task
-# lists. --display-info widens the record to the info class; --show-overrides
-# keeps what was overridden visible, so the record shows the whole truth.
-if lintian --profile debian --display-info --show-overrides --color never --fail-on error "/deb/$DEBFILE"; then
-	step "10 lintian: PASS"
-else
-	die "10 lintian: FAIL: an above-threshold tag (the lines above name it)"
-fi
+# verdict over every published deb. Once per package file: every *.deb the
+# module built, each with its own verdict line naming it (11.3). The
+# committed threshold is --fail-on error: an error-class tag fails the smoke
+# (after the package's own shipped overrides are honored - overrides live
+# inside the deb, lintian reads them from there), while warnings and info
+# print for the record the docs task lists. --display-info widens the record
+# to the info class; --show-overrides keeps what was overridden visible, so
+# the record shows the whole truth.
+for deb in /deb/*.deb; do
+	[ -f "$deb" ] || die "10 lintian: FAIL: /deb holds no package file (*.deb) to judge"
+	if lintian --profile debian --display-info --show-overrides --color never --fail-on error "$deb"; then
+		step "10 lintian: PASS: $(basename "$deb")"
+	else
+		die "10 lintian: FAIL: $(basename "$deb"): an above-threshold tag (the lines above name it)"
+	fi
+done
 `
 
 // smokeConffileKeepScript is assertion group 1 (the design's conffile
@@ -405,24 +420,34 @@ say "resolved from PATH at $p; answers $v"
 `
 
 // smokeTrayHeadlessScript is assertion group 8 (5.3's tray exercise "as far
-// as a headless container allows"): the INSTALLED tray binary - /usr/bin/snitch
-// the deb just unpacked - against the pipeline-built stand-in, on a private
+// as a headless container allows"): the INSTALLED tray binary - /usr/bin/snitch,
+// the base package's command that the KDE package's autostart entry starts
+// (Exec=snitch tray) - against the pipeline-built stand-in, on a private
 // session bus the wrapper owns, driven by the repo's own tray-check harness in
 // its --headless pulse. The tray is a per-user program (at the desktop it is
 // the operator, never root, and the harness refuses root itself), so the
 // sibling runs it as a plain user like the desktop would; the harness's own
-// step lines are the evidence, its exit code the verdict.
+// step lines are the evidence, its exit code the verdict. The driver does not
+// run this group by itself: group 13 runs it at the install of the KDE package
+// (desktop-split: the exercise follows its files to the package that ships
+// them), and the script refuses to run before that install, so its verdict can
+// only ever say: the tray is there with snitch-kde.
 const smokeTrayHeadlessScript = `#!/usr/bin/env bash
 set -uo pipefail
 die() { echo "smoke: $DISTRO: 8 tray headless: FAIL: $*"; exit 1; }
 say() { echo "smoke: $DISTRO: 8 tray headless: $*"; }
+# This exercise belongs after the install of the KDE package, whose autostart
+# entry starts the tray: group 13 runs it there, and it refuses to run before,
+# so its verdict can only ever say: the tray is there with snitch-kde.
+dpkg -s snitch-kde > /tmp/g8.kde.s 2>/dev/null || die "snitch-kde is not installed: this exercise runs after its install (group 13)"
+grep -q "^Status: install ok installed" /tmp/g8.kde.s || die "snitch-kde is not install ok installed: this exercise runs after its install (group 13)"
 id -u tray >/dev/null 2>&1 || useradd -m tray || die "the tray user could not be created"
 # dbus-run-session brings up a private bus for the harness alone; the installed
 # tray reaches it through the session address, busctl (the systemd package's)
 # through the same, and the stand-in serves its socket in the harness's own
 # temp dir - nothing of this touches the system bus or the host.
 if su - tray -c 'exec dbus-run-session -- bash /smoke/tray-check.sh --bin /usr/bin/snitch --fake /smoke/fakedaemon --headless'; then
-	say "the installed tray registered its item, presented its states, and exited 0 under SIGTERM"
+	say "with snitch-kde installed: the installed tray registered its item, presented its states, and exited 0 under SIGTERM"
 else
 	rc=$?
 	die "the headless tray exercise exited $rc (the A-numbered step lines above carry the evidence)"
@@ -973,6 +998,319 @@ rm -rf "$stubbin"
 say "upgrade $oldver to $PKGVER with no other package: install ok installed, dpkg --audit empty; rules and operator files byte-identical; the postinst asked for the restart of a daemon the stand-in reported running, and for nothing else; snitchd -version answers $v; the launcher entry is gone; both units enabled after the upgrade and not enabled after the purge"
 `
 
+// smokeKdePackageScript is assertion group 13 (desktop-split task 1.4,
+// requirements 2.1 to 2.6, 11.2): the KDE package, snitch-kde, proven from the
+// released base to a purged sibling. It begins where group 12's purge left
+// the sibling, with no package. Over the released 1.2.0 base both package
+// managers refuse the KDE package - its dependency is the base at its own
+// version - and nothing is laid. With the base under test installed, the KDE
+// package is installed, reinstalled (the upgrade, as far as one KDE version
+// allows: for a package without a maintainer script a reinstall over itself is
+// dpkg's whole upgrade path), removed, installed again and purged: its files
+// and modes are the payload table and nothing else, dpkg's control files of
+// it are its list and the checksums (no maintainer script), a user's entry
+// that hides the tray is the same file after every step, removal takes both
+// desktop entries away and leaves the base with both units enabled and its
+// binaries answering, and installing again brings the entry back. Every
+// package-manager command on the KDE package runs through a stand-in
+// systemctl whose log must stay empty (2.6), and group 8's tray exercise runs
+// at the install. The group purges what it installed.
+const smokeKdePackageScript = `#!/usr/bin/env bash
+set -uo pipefail
+die() { echo "smoke: $DISTRO: 13 KDE package: FAIL: $*"; exit 1; }
+say() { echo "smoke: $DISTRO: 13 KDE package: $*"; }
+
+# The tray's two desktop entries, by their path in the package.
+autostart=/etc/xdg/autostart/snitch-tray.desktop
+launcher=/usr/share/applications/snitch-tray.desktop
+
+# The group begins where group 12's purge left the sibling: no package, and so
+# no entry of the tray anywhere. It installs what it needs - the base first,
+# because the KDE package depends on it at this very version - and purges both
+# at its end.
+dpkg -s snitch >/dev/null 2>&1 && die "snitch is installed at the start of the group (the purge before it did not happen)"
+dpkg -s snitch-kde >/dev/null 2>&1 && die "dpkg knows snitch-kde at the start of the group (an earlier group left it behind)"
+for f in "$autostart" "$launcher"; do
+	[ ! -e "$f" ] || die "$f is on disk before the group installed anything"
+done
+oldver=$(dpkg-deb -f /old.deb Version) || die "/old.deb is not a deb this dpkg can read"
+kdever=$(dpkg-deb -f /kde.deb Version) || die "/kde.deb is not a deb this dpkg can read"
+[ "$kdever" = "$PKGVER" ] || die "/kde.deb is version $kdever, not $PKGVER like the base under test"
+depends=$(dpkg-deb -f /kde.deb Depends) || die "/kde.deb declares no Depends: not the KDE package this group proves"
+[ "$depends" = "snitch (= $PKGVER)" ] || die "/kde.deb depends on '$depends', not on the base at $PKGVER: no same-version dependency to prove"
+
+# A user who disabled the tray for their own account, the way the XDG autostart
+# specification provides: an entry of the same name in ~/.config/autostart
+# overrides the system one, and Hidden=true turns the tray off. The account and
+# its entry exist before the package is ever installed here, as on a host where
+# the tray was turned off once. No package has a path into a home directory;
+# the proof is that the entry is the same file - bytes, owner, mode, alone in
+# its directory - after every step that follows (2.4).
+u=kdeuser
+id -u "$u" >/dev/null 2>&1 || useradd -m "$u" || die "the user who disabled the tray could not be created"
+home=$(getent passwd "$u" | cut -d: -f6)
+[ -n "$home" ] && [ -d "$home" ] || die "the home directory of $u was not found"
+install -d -m 0755 "$home/.config" "$home/.config/autostart"
+cat > "$home/.config/autostart/snitch-tray.desktop" <<'OFF'
+# The user turned the tray off for this account: this entry overrides the
+# system one of the same name, and nothing starts a hidden entry.
+[Desktop Entry]
+Type=Application
+Name=snitch tray
+Exec=snitch tray
+Hidden=true
+OFF
+chown -R "$u:" "$home/.config" || die "the user's entry could not be given to $u"
+chmod 0644 "$home/.config/autostart/snitch-tray.desktop"
+homestat=$(stat -c '%u:%g %a' "$home/.config/autostart/snitch-tray.desktop") || die "stat failed on the user's entry"
+(cd "$home/.config/autostart" && sha256sum snitch-tray.desktop) > /tmp/g13.home.sha || die "the user's entry could not be checksummed"
+
+# home_kept demands the user's entry unchanged after the moment the caller names.
+home_kept() { # home_kept <moment>
+	local dir=$home/.config/autostart
+	(cd "$dir" && sha256sum -c /tmp/g13.home.sha >/dev/null 2>&1) || die "$1: the user's disabling entry is not the same bytes"
+	[ "$(stat -c '%u:%g %a' "$dir/snitch-tray.desktop")" = "$homestat" ] || die "$1: the user's disabling entry changed owner or mode"
+	other=$(find "$dir" -mindepth 1 ! -name snitch-tray.desktop)
+	[ -z "$other" ] || die "$1: the user's autostart directory holds more than the entry: $(echo "$other" | tr '\n' ' ')"
+}
+
+# control_files lists what dpkg keeps for the KDE package in its control
+# directory, by the end of each file's name: for a package without a
+# maintainer script its list and the checksums alone.
+control_files() {
+	local f
+	for f in /var/lib/dpkg/info/snitch-kde.*; do
+		[ -e "$f" ] || continue
+		printf '%s ' "${f##*/snitch-kde.}"
+	done
+}
+
+# The stand-in systemctl, first in PATH for every command below that installs,
+# reinstalls or removes the KDE package: it writes each call to a log and hands
+# it to the real systemctl unchanged - it answers nothing itself, so the log is
+# the package's whole conversation with systemd, and after each of those
+# commands the group demands the log be empty (2.6): a package with no
+# maintainer script asks for nothing, so nothing starts, stops, enables,
+# disables or changes anything. The script's own reads of the units' state, and
+# the base's own installs, run with the real systemctl.
+real_systemctl=$(command -v systemctl) || die "no systemctl on PATH: not the systemd sibling this group needs"
+stubbin=$(mktemp -d) || die "mktemp -d gave no directory for the systemctl stand-in"
+stublog="$stubbin/calls"
+cat > "$stubbin/systemctl" <<STUB
+#!/bin/sh
+printf '%s\n' "\$*" >> "$stublog"
+exec "$real_systemctl" "\$@"
+STUB
+chmod 0755 "$stubbin/systemctl"
+# through_stub runs one command with the stand-in first in PATH, its output in
+# the file named first, and answers the command's exit status; asked_nothing
+# then fails, naming the calls, if the command asked systemd for anything.
+through_stub() { # through_stub <output-file> <command...>
+	local out=$1; shift
+	: > "$stublog"
+	PATH="$stubbin:$PATH" "$@" </dev/null >"$out" 2>&1
+}
+asked_nothing() { # asked_nothing <moment>
+	[ ! -s "$stublog" ] || { cat "$stublog"; die "$1 asked systemd for $(wc -l < "$stublog") call(s), the lines above: a package with no maintainer script asks for none"; }
+}
+
+# base_intact demands the state 2.5 asks the KDE package to leave alone, at
+# the moment the caller names: the base installed at the version under test,
+# both its units enabled at boot, the daemon's binary and the units still the
+# deb's own files, and both binaries answering their version. The sibling has
+# no BPF LSM, so its daemon can never be up here (group 5): what a removal
+# could stop or change is the service state and these files, and they are read.
+base_intact() { # base_intact <moment>
+	local u st member
+	dpkg -s snitch > /tmp/g13.base.s 2>/dev/null || die "$1: dpkg knows nothing of snitch"
+	grep -q "^Status: install ok installed" /tmp/g13.base.s || die "$1: the base's status is not install ok installed"
+	grep -qxF "Version: $PKGVER" /tmp/g13.base.s || die "$1: the base is no longer at $PKGVER"
+	for u in snitchd.service snitchd-trial-boot.service; do
+		st=$(systemctl is-enabled "$u" 2>/dev/null)
+		[ "$st" = enabled ] || die "$1: $u is '${st}', expected enabled"
+	done
+	for member in usr/local/sbin/snitchd usr/lib/systemd/system/snitchd.service usr/lib/systemd/system/snitchd-trial-boot.service; do
+		dpkg-deb --fsys-tarfile /deb.deb | tar -xO "./$member" > /tmp/g13.member || die "$1: the deb's $member could not be extracted"
+		cmp -s "/$member" /tmp/g13.member || die "$1: /$member is not the deb's member"
+	done
+	v=$(/usr/local/sbin/snitchd -version) || die "$1: snitchd -version exited $?"
+	[ "$v" = "v$PKGVER" ] || die "$1: the daemon answers $v, expected v$PKGVER"
+	t=$(/usr/bin/snitch -version) || die "$1: snitch -version exited $?"
+	[ "$t" = "v$PKGVER" ] || die "$1: the tray binary answers $t, expected v$PKGVER"
+}
+
+# 1. A host that runs the released base, installed as groups 1 and 11 install
+# the base, and knows no KDE package: the state a Plasma user is in before the
+# split release. The released package's own maintainer scripts speak to
+# systemd - they are the base's - so the real systemctl serves them.
+dpkg -i /old.deb </dev/null >/tmp/g13.old.out 2>&1 || { rc=$?; cat /tmp/g13.old.out; die "dpkg -i of the released package exited $rc"; }
+dpkg -s snitch > /tmp/g13.old.s 2>/dev/null || die "dpkg -s knows nothing of snitch after the released package's install"
+grep -q "^Status: install ok installed" /tmp/g13.old.s || die "the released package did not reach install ok installed"
+grep -qxF "Version: $oldver" /tmp/g13.old.s || die "the released package installed as a version other than $oldver"
+
+# 2. The KDE package is refused there by both package managers, each by a
+# relation it holds the package to: apt resolves first and names the
+# dependency on the base at the version under test (its exit is 100); dpkg
+# refuses the package's Breaks - the released base is below the release that
+# moved the entries - and unpacks nothing (2.1, 11.2).
+through_stub /tmp/g13.apt.out apt-get install --assume-yes /kde.deb
+rc=$?
+[ "$rc" -eq 100 ] || { cat /tmp/g13.apt.out; die "apt answered $rc for snitch-kde over the released base, want its refusal (100)"; }
+grep -qF "Depends: snitch (= $PKGVER) but $oldver" /tmp/g13.apt.out || { cat /tmp/g13.apt.out; die "apt's refusal does not name the dependency on snitch (= $PKGVER) unmet at $oldver"; }
+asked_nothing "apt's refusal"
+through_stub /tmp/g13.dpkg.out dpkg -i /kde.deb && { cat /tmp/g13.dpkg.out; die "dpkg -i installed snitch-kde over the released base"; }
+grep -qF "installing snitch-kde would break snitch" /tmp/g13.dpkg.out || { cat /tmp/g13.dpkg.out; die "dpkg did not refuse snitch-kde for breaking the released base"; }
+asked_nothing "dpkg's refusal"
+# Nothing was laid: no entry on disk, and dpkg's status of the package, if it
+# has one, says not installed.
+[ ! -e "$autostart" ] || die "the refused install laid the autostart entry"
+st=$(dpkg -s snitch-kde 2>/dev/null | sed -n 's/^Status: //p')
+case "$st" in
+	""|*" not-installed") ;;
+	*) die "after the refused installs dpkg's status of snitch-kde is '$st', want not installed" ;;
+esac
+say "over the released $oldver base, with no base at $PKGVER to be had: apt refuses snitch-kde (exit 100, naming Depends: snitch (= $PKGVER)) and dpkg refuses it (would break snitch); no entry laid, the package not installed"
+
+# 3. Back to no package, for this group's own installs.
+dpkg -P snitch </dev/null >/tmp/g13.oldpurge.out 2>&1 || { rc=$?; cat /tmp/g13.oldpurge.out; die "dpkg -P of the released package exited $rc"; }
+dpkg -s snitch >/dev/null 2>&1 && die "the released base survived its purge"
+[ ! -e "$launcher" ] || die "the released package's launcher entry survived its purge"
+home_kept "after the released package's install and purge"
+
+# 4. The base under test, installed the way groups 1, 2 and 11 install it.
+dpkg -i /deb.deb </dev/null >/tmp/g13.base.out 2>&1 || { rc=$?; cat /tmp/g13.base.out; die "dpkg -i of the base exited $rc"; }
+base_intact "after the base's install"
+
+# 5. The KDE package beside its base, through the stand-in, the way the other
+# groups install: configured, at the version under test, depending on exactly
+# that base, and systemd asked for nothing.
+through_stub /tmp/g13.install.out dpkg -i /kde.deb || { rc=$?; cat /tmp/g13.install.out; cat "$stublog"; die "dpkg -i of snitch-kde exited $rc"; }
+asked_nothing "the install"
+grep -q "Setting up snitch-kde" /tmp/g13.install.out || { cat /tmp/g13.install.out; die "dpkg never set the KDE package up"; }
+dpkg -s snitch-kde > /tmp/g13.kde.s 2>/dev/null || die "dpkg -s knows nothing of snitch-kde after the install"
+grep -q "^Status: install ok installed" /tmp/g13.kde.s || die "snitch-kde's status is not install ok installed (unmet dependencies?)"
+grep -qxF "Version: $PKGVER" /tmp/g13.kde.s || die "the installed KDE package is not at $PKGVER"
+grep -qxF "Depends: snitch (= $PKGVER)" /tmp/g13.kde.s || die "the installed KDE package does not depend on the base at $PKGVER"
+
+# The payload table, every file the package ships: each on disk, owned 0:0,
+# at its mode, byte-equal to the deb's own member. checked counts the rows as
+# they pass, and the loop notes every path, for the list dpkg gives below.
+mkdir -p /tmp/g13.expect
+dpkg-deb --fsys-tarfile /kde.deb | tar -x -C /tmp/g13.expect || die "the KDE deb's members could not be extracted"
+checked=0
+: > /tmp/g13.checked
+while read -r want_mode f; do
+	[ -f "/tmp/g13.expect/$f" ] || die "the KDE deb ships no $f"
+	[ -f "/$f" ] || die "/$f did not land on the install"
+	owner=$(stat -c '%u:%g' "/$f") || die "stat owner failed for /$f"
+	[ "$owner" = "0:0" ] || die "/$f owner is $owner, expected 0:0"
+	mode=$(stat -c '%04a' "/$f") || die "stat mode failed for /$f"
+	[ "$mode" = "$want_mode" ] || die "/$f mode is $mode, expected $want_mode"
+	cmp -s "/tmp/g13.expect/$f" "/$f" || die "/$f is not byte-equal to the deb's member"
+	echo "$f" >> /tmp/g13.checked
+	checked=$((checked + 1))
+done <<'PAYLOAD'
+0644 etc/xdg/autostart/snitch-tray.desktop
+0644 usr/share/applications/snitch-tray.desktop
+0644 usr/share/doc/snitch-kde/copyright
+0644 usr/share/doc/snitch-kde/changelog.Debian.gz
+0644 usr/share/lintian/overrides/snitch-kde
+PAYLOAD
+
+# And nothing else (2.3, 2.6): dpkg's own list of the package (dpkg -L, the
+# data tree alone) names exactly the table's files, every path on disk; and
+# the control files dpkg keeps for it are its list and the checksums alone -
+# no maintainer script, no conffile list, no other control file.
+listed=$(dpkg -L snitch-kde 2>/dev/null) || die "dpkg -L knows nothing of snitch-kde"
+LC_ALL=C sort /tmp/g13.checked > /tmp/g13.files.want
+echo "$listed" | while IFS= read -r p; do [ -d "$p" ] || echo "${p#/}"; done | LC_ALL=C sort > /tmp/g13.files.got
+cmp -s /tmp/g13.files.want /tmp/g13.files.got || { diff /tmp/g13.files.want /tmp/g13.files.got; die "dpkg -L names other files than the payload table (lines < are wanted, > are listed)"; }
+echo "$listed" | while IFS= read -r p; do [ -e "$p" ] || echo "$p"; done > /tmp/g13.missing
+[ ! -s /tmp/g13.missing ] || die "dpkg lists paths that are not on disk: $(tr '\n' ' ' < /tmp/g13.missing)"
+control=$(control_files)
+[ "$control" = "list md5sums " ] || die "dpkg's control files of snitch-kde are '$control', want its list and the checksums alone: the package runs no maintainer script"
+home_kept "after the install"
+say "files and modes: dpkg -L names exactly the $checked files of the payload table (the two 0644 desktop entries, the docs, the lintian overrides), all 0:0 and byte-equal to the deb; dpkg's control files of the package: $control- no maintainer script; the install asked systemd for nothing"
+
+# 6. The tray the autostart entry starts - Exec=snitch tray, the base's
+# command - passes group 8's headless exercise with the KDE package
+# installed. The driver stages that group's script into the sibling for this
+# moment: the exercise follows its files to the package that ships them.
+if bash /smoke/8-tray-headless.sh </dev/null >/tmp/g13.tray.out 2>&1; then
+	grep -E '^  (PASS|SKIP|FAIL)  ' /tmp/g13.tray.out
+	say "group 8's headless tray exercise, run here after the KDE install: $(grep -c '^  PASS' /tmp/g13.tray.out) steps passed, $(grep -c '^  SKIP' /tmp/g13.tray.out) skips recorded"
+else
+	rc=$?
+	cat /tmp/g13.tray.out
+	die "group 8's headless tray exercise exited $rc with snitch-kde installed"
+fi
+home_kept "after the tray exercise"
+
+# 7. An upgrade, as far as the one KDE version the smoke has allows: a
+# reinstall over itself is dpkg's whole upgrade path for a package without a
+# maintainer script - the files unpacked over the installed version, every
+# regular file replaced - and it asks systemd for nothing as well. The
+# administrator's edit of the system entry made here is replaced, byte-equal
+# to the deb's member again: that is why a system-wide change belongs in a
+# site or user autostart directory. The user's own entry is the same file
+# (2.4).
+printf '# an administrator edited the system entry\n' >> "$autostart"
+through_stub /tmp/g13.upgrade.out dpkg -i /kde.deb || { rc=$?; cat /tmp/g13.upgrade.out; cat "$stublog"; die "the reinstall of snitch-kde over itself exited $rc"; }
+asked_nothing "the upgrade"
+grep -qF "Unpacking snitch-kde ($PKGVER) over ($PKGVER)" /tmp/g13.upgrade.out || { cat /tmp/g13.upgrade.out; die "dpkg did not unpack snitch-kde over the installed version"; }
+cmp -s "$autostart" /tmp/g13.expect/etc/xdg/autostart/snitch-tray.desktop || die "the upgrade left the administrator's edit in the system entry"
+home_kept "after the upgrade"
+say "upgrade (the reinstall over itself: dpkg's upgrade path for a package without a maintainer script): the edited system entry replaced by the deb's; the user's disabling entry the same file; systemd asked for nothing"
+
+# 8. Removal takes both entries away, and everything else the package laid:
+# new sessions start no tray (2.5). A package without conffiles leaves no
+# config-files state behind. The base is as before and systemd was asked for
+# nothing: nothing stopped, disabled or changed the daemon's service.
+through_stub /tmp/g13.remove.out dpkg -r snitch-kde || { rc=$?; cat /tmp/g13.remove.out; cat "$stublog"; die "dpkg -r of snitch-kde exited $rc"; }
+asked_nothing "the removal"
+gone=$(while IFS= read -r p; do [ -e "/$p" ] && echo "/$p"; done < /tmp/g13.files.got)
+[ -z "$gone" ] || die "still on disk after the removal: $(echo "$gone" | tr '\n' ' ')"
+st=$(dpkg -s snitch-kde 2>/dev/null | sed -n 's/^Status: //p')
+case "$st" in
+	""|*" not-installed") ;;
+	*) die "after the removal dpkg's status of snitch-kde is '$st': a config-files state would keep the package" ;;
+esac
+home_kept "after the removal"
+base_intact "after the removal"
+kstate="dpkg's status is '$st'"
+[ -n "$st" ] || kstate="dpkg knows nothing of it"
+say "removal: both desktop entries and every file of the package gone, no config-files state ($kstate); the base at $PKGVER with both units enabled, snitchd -version answering $v and its binary and units the deb's; the user's disabling entry the same file; systemd asked for nothing"
+
+# 9. Installing again brings the autostart entry back, byte-equal to the
+# deb's member, and the launcher with it (2.2).
+through_stub /tmp/g13.again.out dpkg -i /kde.deb || { rc=$?; cat /tmp/g13.again.out; cat "$stublog"; die "dpkg -i of snitch-kde a second time exited $rc"; }
+asked_nothing "the install again"
+for f in "$autostart" "$launcher"; do
+	cmp -s "$f" "/tmp/g13.expect$f" || die "$f did not come back byte-equal to the deb's member"
+done
+dpkg -s snitch-kde > /tmp/g13.again.s 2>/dev/null || die "dpkg -s knows nothing of snitch-kde after the install again"
+grep -q "^Status: install ok installed" /tmp/g13.again.s || die "snitch-kde's status is not install ok installed after the install again"
+home_kept "after the install again"
+say "installing again: the autostart entry and the launcher are back, byte-equal to the deb's members, the package install ok installed"
+
+# 10. Purged again - a purge, so that not a control file stays - and the base
+# purged after it: the sibling holds no package, as the group found it, and
+# the user's entry is still theirs. (The closing say is the last command on
+# purpose: a script exits with the status of its last command.)
+through_stub /tmp/g13.purge.out dpkg -P snitch-kde || { rc=$?; cat /tmp/g13.purge.out; cat "$stublog"; die "dpkg -P of snitch-kde exited $rc"; }
+asked_nothing "the purge"
+[ ! -e "$autostart" ] || die "the autostart entry survived the purge"
+[ -z "$(control_files)" ] || die "dpkg's control files of snitch-kde survived the purge: $(control_files)"
+home_kept "after the purge"
+dpkg -P snitch </dev/null >/tmp/g13.basepurge.out 2>&1 || { rc=$?; cat /tmp/g13.basepurge.out; die "dpkg -P of the base exited $rc"; }
+dpkg -s snitch >/dev/null 2>&1 && die "the base survived its purge"
+for f in "$autostart" "$launcher"; do
+	[ ! -e "$f" ] || die "$f is still on disk at the end of the group"
+done
+rm -rf "$stubbin" /tmp/g13.expect /tmp/g13.*
+say "purged again, no package and no entry left; for snitch-kde $kdever over the base $PKGVER: the same-version dependency (refused at $oldver), files and modes without a maintainer script, a user's disabling entry kept through install, upgrade and removal, a removal that leaves the base and its services, and the entry back after a reinstall"
+`
+
 // Smoke is the deb's in-container proof on one contract distro (R5.3): the
 // same deb the release publishes, installed and driven inside the distro's
 // own userspace, systemd as PID 1 included, every assertion group named in
@@ -1158,8 +1496,10 @@ func (c *Snitch) smokeLog(ctx context.Context, ctr *dagger.Container, distro Dis
 // not the distro under test - the driver's docker.sock talks to whatever
 // daemon the host provides; and, fetched by the driver script at smoke time,
 // the released 1.2.0 package the upgrade group starts from, whose URL and
-// digest arrive as OLDDEB_URL and OLDDEB_SHA256 from pins.go). The deb mounts
-// under /deb together with the group scripts, and the socket mounts where the
+// digest arrive as OLDDEB_URL and OLDDEB_SHA256 from pins.go). The debs mount
+// under /deb - the whole output directory, so the lintian step judges every
+// package file and the KDE package is staged by its own name from KDEFILE -
+// together with the group scripts, and the socket mounts where the
 // docker CLI expects it. The driver runs as root on purpose: it reads no git
 // (no guards run here - Deb's proof already ran), so the runner-uid pattern
 // has nothing to own.
@@ -1176,6 +1516,7 @@ func smokeContainer(distro Distro, image, version string, deb *dagger.Directory,
 		WithEnvVariable("DISTRO", string(distro)).
 		WithEnvVariable("IMAGE", image).
 		WithEnvVariable("DEBFILE", "snitch_"+strings.TrimPrefix(version, "v")+"_amd64.deb").
+		WithEnvVariable("KDEFILE", "snitch-kde_"+strings.TrimPrefix(version, "v")+"_all.deb").
 		WithEnvVariable("PKGVER", strings.TrimPrefix(version, "v")).
 		WithEnvVariable("OLDDEB_URL", oldDebURL).
 		WithEnvVariable("OLDDEB_SHA256", oldDebSHA256).
@@ -1195,7 +1536,8 @@ func smokeContainer(distro Distro, image, version string, deb *dagger.Directory,
 		WithNewFile("/smoke/groups/8-tray-headless.sh", smokeTrayHeadlessScript).
 		WithNewFile("/smoke/groups/9-boot-setting.sh", smokeBootSettingScript).
 		WithNewFile("/smoke/groups/11-base-alone.sh", smokeBaseAloneScript).
-		WithNewFile("/smoke/groups/12-upgrade.sh", smokeUpgradeScript)
+		WithNewFile("/smoke/groups/12-upgrade.sh", smokeUpgradeScript).
+		WithNewFile("/smoke/groups/13-kde-package.sh", smokeKdePackageScript)
 }
 
 // fakeDaemon builds the tray exercise's stand-in: the harness's own build

@@ -1,0 +1,47 @@
+# This file ships as /usr/share/lintian/overrides/snitch-kde (0644): the KDE
+# package's review record for the deviations it takes on purpose, in the form
+# of the base package's record (packaging/lintian-overrides). lintian reads one
+# tag name per line, and the comment above each line states the justification
+# the review accepts it under (ci-debs design: "justified deviations only").
+# The three names are the tags lintian 2.144 (forky) and 2.129 (26.04) emit for
+# this package at the error level, and no other: the warnings and the info tag
+# it prints for the record stay visible, and an override naming a tag lintian
+# does not know is itself an error (alien-tag).
+
+# file-in-etc-not-marked-as-conffile: the autostart entry,
+# /etc/xdg/autostart/snitch-tray.desktop, is a regular file on purpose
+# (desktop-split design, "Batch / Job Contract", the amendment of 2026-11-28).
+# dpkg keeps a conffile on remove and deletes it only on purge, so a conffile
+# would leave the tray starting after `apt remove snitch-kde` (against 2.5:
+# removal takes the autostart away). Deleting the entry from a postrm was ruled
+# first and rejected in review: dpkg then treats it as deleted by the
+# administrator, and a reinstall does not restore it (against 2.2: the tray is
+# there after one install). A regular file leaves with the package and returns
+# with every install. What a conffile would have given is given up on purpose:
+# an administrator's edit of the system entry, which a conffile would have
+# kept through upgrades, is replaced on upgrade instead, because the entry
+# must leave with the package and return with every install. A user who does
+# not want the tray disables the entry for their own account in
+# ~/.config/autostart, which overrides the system entry and is never touched
+# (2.4), and a system-wide change belongs in a site or user autostart
+# directory that overrides it.
+file-in-etc-not-marked-as-conffile
+
+# uses-no-compression-for-control-tarball + uses-no-compression-for-data-
+# tarball: the deb is built by the one recipe that builds every package of
+# this project, with dpkg-deb --uniform-compression -Znone on purpose. It is
+# the reproducibility recipe's core (requirement 11.4): with no compression
+# step in the build at all, the compressor is removed from the artifact's byte
+# identity - the alternative ("compress with whatever the builder's archive
+# carries") had the two contract distros shipping liblzma 5.8.3 and 5.8.4,
+# which produce different bytes for the same tree, so the deb's sha256 would
+# depend on which distro packed it. The front-end package shares the base's
+# recipe and so its property: nothing on the consuming side is affected, every
+# dpkg reads an uncompressed member list the same way.
+uses-no-compression-for-control-tarball
+
+# uses-no-compression-for-data-tarball: the data member, the package's files,
+# is left uncompressed by the same recipe for the same reason as the control
+# member above - one setting for every member (--uniform-compression), so no
+# compressor version enters the deb's byte identity.
+uses-no-compression-for-data-tarball

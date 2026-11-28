@@ -119,18 +119,20 @@ install -m 0755 /src/packaging/prerm.sh /pkg/DEBIAN/prerm
 
 // debPayloadSnitchKde installs the KDE package's own files into /pkg: the
 // tray's autostart entry and its launcher entry, the repository's one desktop
-// file twice, and the DEBIAN control taken from packaging/kde/ as it is. No
-// conffile list and no maintainer script (2.5, 2.6): the entries are regular
-// files, so they leave with the package and return with every install, and
-// installing, upgrading or removing it starts, stops and enables nothing. No
-// binary, no unit: the tray is the snitch package's `snitch` command, which
-// this package depends on, and the package's whole effect is its files.
+// file twice, the package's lintian overrides record, and the DEBIAN control
+// taken from packaging/kde/ as it is. No conffile list and no maintainer
+// script (2.5, 2.6): the entries are regular files, so they leave with the
+// package and return with every install, and installing, upgrading or removing
+// it starts, stops and enables nothing. No binary, no unit: the tray is the
+// snitch package's `snitch` command, which this package depends on, and the
+// package's whole effect is its files.
 const debPayloadSnitchKde = `
-# Two directories and two files, every mode explicit like every package.
+# Three directories and three files, every mode explicit like every package.
 install -d -m 0755 \
 	/pkg/DEBIAN \
 	/pkg/etc/xdg/autostart \
-	/pkg/usr/share/applications
+	/pkg/usr/share/applications \
+	/pkg/usr/share/lintian/overrides
 
 # The autostart entry, started by every XDG session at login (Plasma
 # included), and the launcher entry the desktop's menu resolves: the same
@@ -143,6 +145,13 @@ install -d -m 0755 \
 # disables the tray for their own account (2.4).
 install -m 0644 /src/desktop/snitch-tray.desktop /pkg/etc/xdg/autostart/snitch-tray.desktop
 install -m 0644 /src/desktop/snitch-tray.desktop /pkg/usr/share/applications/snitch-tray.desktop
+
+# The overrides record with its written justifications, in the base package's
+# form (its packaging/lintian-overrides): lintian holds the autostart entry
+# under /etc against the package because it is no conffile - the ruling above,
+# taken on purpose - and holds the uncompressed members, which every package of
+# this project shares. The file overrides exactly those tags and states why.
+install -m 0644 /src/packaging/kde/lintian-overrides /pkg/usr/share/lintian/overrides/snitch-kde
 
 # DEBIAN members taken from the repository as they are: the committed control
 # alone (the recipe writes Version, Installed-Size and the base's version

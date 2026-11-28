@@ -2,11 +2,12 @@
 // requirements 2.1, 2.3, 2.6). What the package declares is read from
 // packaging/kde/; what it ships is read from its table row's payload with the
 // readers of debtree_test.go: the tray's autostart entry and its launcher
-// entry as regular files, the package's documentation, and nothing else - no
-// conffile list and no maintainer script, so the entry leaves with the package
-// and returns with every install. The base tree is the contrast that shows
-// each scan sees a member when there is one. A red test here stops a package
-// from being built wrong; it never touches a connection.
+// entry as regular files, the package's documentation and lintian overrides
+// record, and nothing else - no conffile list and no maintainer script, so the
+// entry leaves with the package and returns with every install. The base tree
+// is the contrast that shows each scan sees a member when there is one. A red
+// test here stops a package from being built wrong; it never touches a
+// connection.
 package lsm
 
 import (
@@ -22,9 +23,11 @@ const (
 	// injected is what a committed control file carries in a field the
 	// assembly computes: the placeholder the recipe replaces.
 	injected = "(injected by the deb assembly)"
-	// The tray's two entries, as paths of the package tree.
+	// The tray's two entries and the lintian overrides record, as paths of the
+	// package tree.
 	autostartPath = "etc/xdg/autostart/snitch-tray.desktop"
 	launcherPath  = "usr/share/applications/snitch-tray.desktop"
+	overridesPath = "usr/share/lintian/overrides/snitch-kde"
 )
 
 // TestDebKdeControlDependsOnTheBaseAtItsOwnVersion (2.1): the KDE package
@@ -117,8 +120,9 @@ func kdePackagingHolds(t *testing.T, suffix string) bool {
 // TestDebKdeTreeShipsTheTwoEntriesAndNothingElse (2.3): the KDE tree installs
 // the autostart entry and the launcher entry - the repository's one desktop
 // file twice, 0644, byte-identical - and besides its own documentation
-// directory (copyright and changelog) nothing else: no binary, no unit, no
-// sample rules, no override.
+// directory (copyright and changelog) and its lintian overrides record
+// (11.3, smokekde_test.go) nothing else: no binary, no unit, no sample
+// rules, no maintainer script.
 func TestDebKdeTreeShipsTheTwoEntriesAndNothingElse(t *testing.T) {
 	row := debRowNamed(t, "snitch-kde")
 	got := treePayload(t, row)
@@ -128,7 +132,7 @@ func TestDebKdeTreeShipsTheTwoEntriesAndNothingElse(t *testing.T) {
 			t.Fatalf("/pkg/%s is installed as %q, want 0644 from /src/desktop/snitch-tray.desktop", dest, words)
 		}
 	}
-	want := []string{autostartPath, launcherPath, "usr/share/doc/snitch-kde/copyright", "usr/share/doc/snitch-kde/changelog.Debian.gz"}
+	want := []string{autostartPath, launcherPath, "usr/share/doc/snitch-kde/copyright", "usr/share/doc/snitch-kde/changelog.Debian.gz", overridesPath}
 	slices.Sort(got)
 	slices.Sort(want)
 	if !slices.Equal(got, want) {
