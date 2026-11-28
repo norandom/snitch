@@ -170,6 +170,20 @@ const (
 	dockerCLIURL    = "https://download.docker.com/linux/static/stable/x86_64/docker-29.10.1.tgz"
 	dockerCLISHA256 = "061642059fa7f2ed9b2f04a327a951cff4249585cf04b2661c2a6539197c9962"
 
+	// The released 1.2.0 deb: the before of the package smoke's upgrade group
+	// (desktop-split design, "Smoke groups added"; requirement 1.6). It is
+	// the one package that still shipped the tray's launcher and recommended
+	// a session bus, and the split base must upgrade from it with no other
+	// package present - which can only be proven from the real artifact, not
+	// from a look-alike the pipeline builds. The smoke fetches it once per
+	// run and checks it against this digest, the one its release sidecar
+	// snitch_1.2.0_amd64.deb.sha256 publishes (verified against the
+	// download, 2026-11-28), so a replaced asset fails the smoke instead of
+	// quietly changing what the upgrade starts from. The sidecar itself is
+	// not fetched: the pin is the part the run cannot influence.
+	oldDebURL    = "https://github.com/norandom/snitch/releases/download/v1.2.0/snitch_1.2.0_amd64.deb"
+	oldDebSHA256 = "c0d613f377c7f65493ad3997c95947c8b61de90d011c4a8c11fc6a6c9408bc44"
+
 	// The smoke and lintian layer installs these by name, unpinned by
 	// version on purpose (the design pins cppcheck/libbpf only): the package
 	// IS the distro's implementation, so a distro's own choice is the input

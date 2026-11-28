@@ -1,8 +1,11 @@
 // The in-container deb smoke (ci-debs tasks 6.1-6.4, requirements 4.3, 4.4,
-// 5.3, 5.4): the deb installed and driven for real in each contract distro's
-// own userspace, inside containers, from one `dagger call`. The assertions
-// are the design's ten groups, every one named in the log as it passes or
-// fails, and any failure exits non-zero naming its group.
+// 5.3, 5.4; desktop-split task 1.3, requirements 1.3, 1.4, 1.6, 11.2): the
+// deb installed and driven for real in each contract distro's own userspace,
+// inside containers, from one `dagger call`. The assertions are the design's
+// groups - ci-debs' ten and desktop-split's eleventh and twelfth, the base
+// alone and the upgrade from the released 1.2.0 package - every one named in
+// the log as it passes or fails, and any failure exits non-zero naming its
+// group.
 //
 // The mechanism was decided by probing, and the committed shape is what the
 // probes left standing:
@@ -52,8 +55,9 @@ import (
 // failing group is always named in the log. The EXIT trap removes the
 // sibling: a privileged container must never outlive its smoke run, whatever
 // the run's outcome. Every value the scripts parameterize rides the
-// environment (DISTRO, IMAGE, DEBFILE, PKGVER), never string interpolation -
-// the debTreeScript rule, same reason.
+// environment (DISTRO, IMAGE, DEBFILE, PKGVER, and for the released 1.2.0
+// package the upgrade group starts from, OLDDEB_URL and OLDDEB_SHA256),
+// never string interpolation - the debTreeScript rule, same reason.
 const smokeDriverScript = `#!/usr/bin/env bash
 set -uo pipefail
 exec > >(tee /smoke/smoke.log) 2>&1
@@ -65,6 +69,16 @@ step() { echo "smoke: $D: $*"; }
 die()  { echo "smoke: $D: $*"; exit 1; }
 cleanup() { docker rm -f "$S" >/dev/null 2>&1 || true; }
 trap cleanup EXIT
+
+# The released 1.2.0 package, the before of group 12's upgrade: fetched
+# once per smoke run, here in the driver (the one place with curl and the
+# trust store), and checked against the digest pinned in pins.go - not
+# against the release sidecar, which is not fetched, so nothing the run
+# downloads can vouch for itself. Before the sibling boots: a release host
+# that does not answer then costs seconds and leaves no container behind.
+curl -fsSL -o /tmp/old.deb "$OLDDEB_URL" || die "stage: the released 1.2.0 deb could not be fetched from $OLDDEB_URL"
+printf '%s  %s\n' "$OLDDEB_SHA256" /tmp/old.deb | sha256sum -c - >/dev/null \
+	|| die "stage: the fetched 1.2.0 deb is not the pinned release (sha256 mismatch)"
 
 # The sibling: the distro smoke container itself, systemd as PID 1. policy-rc.d
 # is written after the systemd install (the probed order: nothing in the base
@@ -113,6 +127,8 @@ esac
 # driver's copy; the sibling never reaches back into the engine).
 docker cp "/deb/$DEBFILE" "$S:/deb.deb" || die "stage: the deb never reached the sibling"
 step "stage: $DEBFILE"
+docker cp /tmp/old.deb "$S:/old.deb" || die "stage: the released 1.2.0 deb never reached the sibling"
+step "stage: the released 1.2.0 deb, sha256 verified against the pin"
 
 # The tray exercise's props: the stand-in the module built (a pipeline tool,
 # never inside any package) and the repo's tray-check harness, staged beside
@@ -144,6 +160,13 @@ group "6 installed-path check" "6-installed-check.sh"
 group "7 tray -version from PATH" "7-tray-version.sh"
 group "8 tray headless" "8-tray-headless.sh"
 group "9 boot setting" "9-boot-setting.sh"
+# Groups 11 and 12 run in the sibling after 9's purge, which leaves no trace
+# of the package - the state both begin from: a host without snitch, for the
+# base alone, and a host that never had the split packages, for the upgrade.
+# They run before the lintian step because that step judges the deb FILE in
+# this driver, not the sibling, and stays the smoke's last word.
+group "11 base alone" "11-base-alone.sh"
+group "12 upgrade from 1.2.0" "12-upgrade.sh"
 
 # Group 10 runs HERE, not in the sibling: lintian judges the deb FILE against
 # the policy profile - no installed state involved - and this driver IS the
@@ -614,6 +637,342 @@ check_units_not_enabled "after purge"
 say "files/modes, no-GRUB install line (DPKG_ROOT empty), helper table, stub postinst, remove (inert drop-in), purge, and autostart enabled on install / disabled on remove all verified"
 `
 
+// smokeBaseAloneScript is assertion group 11 (desktop-split task 1.3,
+// requirements 1.3, 1.4, 11.2): the base package alone. Before anything is
+// installed, the package manager's own answer to "what would an install of
+// the base with recommended packages pull in on a host that has nothing?" -
+// apt's simulation, resolved against an empty status file so the sibling's
+// boot state cannot hide a recommendation already satisfied - must name no
+// session bus, desktop or graphical library, by the design's four name
+// patterns; the same simulation over the released 1.2.0 package, which
+// recommended a session bus, must name one, or the scan is blind. Then the base is installed as the other groups install
+// it: no desktop file in its list, none of its files in the two directories a
+// launcher or an autostart entry lives in, and the terminal client and the
+// daemon's own verbs answering against the stand-in daemon with only the base
+// on disk. The group purges what it installed: group 12 starts from none.
+const smokeBaseAloneScript = `#!/usr/bin/env bash
+set -uo pipefail
+die() { echo "smoke: $DISTRO: 11 base alone: FAIL: $*"; exit 1; }
+say() { echo "smoke: $DISTRO: 11 base alone: $*"; }
+
+# The group begins where group 9's purge left the sibling: no package.
+dpkg -s snitch >/dev/null 2>&1 && die "snitch is installed at the start of the group (the purge before it did not happen)"
+
+# 1. What an install of the base with recommended packages would pull in on
+# a host with nothing installed (the simulation reads an empty status file:
+# the sibling's own database already holds the session bus its boot
+# installed, which would satisfy an old recommendation and hide it). apt
+# returns before anything is downloaded or run; stdin is closed because this
+# script itself arrives on stdin.
+apt-get install --simulate --assume-yes --install-recommends -o Dir::State::status=/dev/null /deb.deb </dev/null >/tmp/g11.apt.new 2>&1 \
+	|| die "apt's simulation of the base exited $? (are apt's package lists there? the sibling's boot runs apt-get update)"
+# would_install lists, by name, the packages a simulation would install.
+would_install() { awk '$1 == "Inst" {print $2}' "$1" | sort; }
+new=$(would_install /tmp/g11.apt.new)
+# Two facts make the list worth reading: the base itself, from the staged
+# file, and bpftool, the base's one recommendation - listed when recommends
+# were resolved, missing when they were not.
+for want in snitch bpftool; do
+	printf '%s\n' "$new" | grep -qx "$want" || { cat /tmp/g11.apt.new; die "the simulation does not list $want: it did not resolve the base with its recommends"; }
+done
+# The design's four patterns, matched as parts of package names. libx also
+# matches libxml2 or libxxhash0: a false alarm fails loud here, and nothing
+# passes wrongly.
+for pat in dbus libx libwayland plasma; do
+	hit=$(printf '%s\n' "$new" | grep -- "$pat" || true)
+	[ -z "$hit" ] || { cat /tmp/g11.apt.new; die "an install of the base with recommends would pull in: $(printf '%s' "$hit" | tr '\n' ' ')"; }
+done
+# The control: the same simulation over the released 1.2.0 package, which
+# recommended a session bus. From nothing, apt must pull one in, so the list
+# must name a dbus package - or the scan above is blind on this distro and
+# passed for nothing.
+apt-get install --simulate --assume-yes --install-recommends -o Dir::State::status=/dev/null /old.deb </dev/null >/tmp/g11.apt.old 2>&1 \
+	|| die "apt's simulation of the released 1.2.0 package exited $?"
+old=$(would_install /tmp/g11.apt.old)
+printf '%s\n' "$old" | grep -q -- dbus || { cat /tmp/g11.apt.old; die "the scan is blind here: the simulation of 1.2.0 lists no dbus package"; }
+say "apt's simulated install with recommends, on a host with nothing installed, pulls for the base: $(printf '%s' "$new" | tr '\n' ' ')"
+say "apt's simulated install with recommends, on a host with nothing installed, pulled for 1.2.0: $(printf '%s' "$old" | tr '\n' ' ')"
+
+# 2. The base alone, installed as the other groups install it.
+dpkg -i /deb.deb </dev/null >/tmp/g11.out 2>&1 || { rc=$?; cat /tmp/g11.out; die "dpkg -i of the base alone exited $rc"; }
+grep -q "Setting up snitch" /tmp/g11.out || { cat /tmp/g11.out; die "dpkg never set the package up"; }
+
+# 3. No desktop file, read from both sides: the package's own list of what it
+# laid (dpkg -L), and the two directories a launcher or an autostart entry
+# lives in, on disk - every regular file there, whoever put it there, must
+# belong to another package or to none.
+listed=$(dpkg -L snitch 2>/dev/null) || die "dpkg -L knows nothing of snitch"
+desktop=$(echo "$listed" | grep -E '^/etc/xdg(/|$)|^/usr/share/applications(/|$)|\.desktop$' || true)
+[ -z "$desktop" ] || die "the base package lists a desktop file: $(printf '%s' "$desktop" | tr '\n' ' ')"
+others=0
+for dir in /etc/xdg /usr/share/applications; do
+	[ -d "$dir" ] || continue
+	while IFS= read -r -d '' f; do
+		owners=$(dpkg -S "$f" 2>/dev/null | sed 's/:.*//' | tr -d ' ' || true)
+		case ",$owners," in
+			*,snitch,*) die "$f under $dir belongs to the base package" ;;
+		esac
+		others=$((others + 1))
+	done < <(find "$dir" -type f -print0)
+done
+say "no desktop file: dpkg -L names nothing under /etc/xdg or /usr/share/applications and no .desktop file; the two directories hold $others regular file(s), none of the base package's"
+
+# 4. The terminal client and the daemon's own verbs, with only the base on
+# disk. The client talks to the stand-in the module built (the one group 8's
+# tray talks to): it serves the daemon's API on a private socket and reads
+# its commands from a fifo this shell holds open - its stdin would end at
+# once otherwise. Both run as this shell (root), so the socket is
+# root-owned and the client accepts it as the daemon's.
+work=$(mktemp -d) || die "mktemp -d gave no private directory for the stand-in's socket"
+sock="$work/api.sock"
+mkfifo "$work/in"
+exec 9<>"$work/in"
+fake=""
+cleanup() {
+	[ -z "$fake" ] || kill "$fake" 2>/dev/null
+	exec 9>&-
+	rm -rf "$work" /tmp/g11.apt.new /tmp/g11.apt.old /tmp/g11.out /tmp/g11.status /tmp/g11.status.err /tmp/g11.default.err /tmp/g11.tui.err
+}
+trap cleanup EXIT
+/smoke/fakedaemon -api "$sock" <&9 >"$work/fake.out" 2>"$work/fake.err" &
+fake=$!
+for _ in $(seq 1 50); do
+	[ -S "$sock" ] && break
+	sleep 0.1
+done
+[ -S "$sock" ] || { cat "$work/fake.err"; die "the stand-in never served $sock"; }
+
+# is_status checks one answer of snitch status against docs/tui.md's
+# contract: a JSON object whose text, class and tooltip are strings, in the
+# class named. No JSON parser ships in the sibling, so the keys are looked
+# for as text.
+is_status() { # is_status <line> <class>
+	local key
+	case "$1" in \{*\}) ;; *) return 1 ;; esac
+	for key in text class tooltip; do
+		case "$1" in *"\"$key\":\""*) ;; *) return 1 ;; esac
+	done
+	case "$1" in *"\"class\":\"$2\""*) return 0 ;; esac
+	return 1
+}
+status_is() { # status_is <socket> <class>: one line, and that line a status object of the class
+	local line
+	/usr/bin/snitch status -api "$1" </dev/null >/tmp/g11.status 2>/tmp/g11.status.err \
+		|| { rc=$?; cat /tmp/g11.status.err; die "snitch status against $1 exited $rc"; }
+	[ "$(wc -l < /tmp/g11.status)" -eq 1 ] || die "snitch status against $1 printed $(wc -l < /tmp/g11.status) lines, not one"
+	line=$(cat /tmp/g11.status)
+	is_status "$line" "$2" || die "snitch status against $1 answered '$line', not one status object of class $2"
+}
+# The monitor answer of a daemon that is up: class allow.
+status_is "$sock" allow
+# The control: a socket nobody serves answers class down, so the allow above
+# came from the stand-in and not from somewhere else.
+status_is "$work/absent.sock" down
+
+# The one-shot verb, a real round trip through the daemon's protocol: it asks
+# the stand-in for the state the stand-in is already in, so nothing changes
+# even there, and prints the daemon's reply.
+out=$(HOME=/root /usr/bin/snitch default allow -api "$sock" </dev/null 2>/tmp/g11.default.err) \
+	|| { rc=$?; cat /tmp/g11.default.err; die "snitch default allow exited $rc against the stand-in"; }
+[ -n "$out" ] || die "snitch default allow printed no reply"
+# And its usage answer when it has no operand: exit 2 and the verb's own line.
+HOME=/root /usr/bin/snitch default </dev/null >/dev/null 2>/tmp/g11.default.err
+rc=$?
+[ "$rc" -eq 2 ] || die "snitch default without an operand exited $rc, not 2"
+case "$(cat /tmp/g11.default.err)" in
+	"usage: snitch default "*) ;;
+	*) cat /tmp/g11.default.err; die "snitch default without an operand did not answer with its usage" ;;
+esac
+
+# The terminal UI cannot render in a container without a terminal; what it
+# can answer here is the refusal docs/tui.md promises for that case.
+HOME=/root /usr/bin/snitch -api "$sock" </dev/null >/dev/null 2>/tmp/g11.tui.err
+rc=$?
+[ "$rc" -eq 1 ] && [ "$(cat /tmp/g11.tui.err)" = "snitch: stdin and stdout must be terminals" ] \
+	|| { cat /tmp/g11.tui.err; die "the terminal UI without a terminal exited $rc with another answer"; }
+
+# The daemon's own verbs: the installed build, and the installed sample.
+v=$(/usr/local/sbin/snitchd -version) || die "snitchd -version exited $?"
+[ "$v" = "v$PKGVER" ] || die "the installed daemon answers $v, expected v$PKGVER"
+out=$(/usr/local/sbin/snitchd check -rules /etc/snitch/rules.toml 2>&1) || { rc=$?; echo "$out"; die "snitchd check exited $rc"; }
+
+# 5. Back to no package, for group 12. (The closing say is the last command
+# on purpose: a script exits with the status of its last command, and the
+# check that dpkg knows nothing of snitch is a command that fails by design.)
+dpkg -P snitch </dev/null >/dev/null 2>&1 || die "dpkg -P left the package behind"
+dpkg -s snitch >/dev/null 2>&1 && die "snitch is still known to dpkg after the purge"
+say "with only the base installed: snitch status answers allow against the stand-in and down against no socket; snitch default answers its daemon and its usage; the terminal UI its documented refusal; snitchd -version answers $v; snitchd check exits 0; purged again, dpkg knows nothing of snitch"
+`
+
+// smokeUpgradeScript is assertion group 12 (desktop-split task 1.3,
+// requirements 1.5, 1.6): a host running the released 1.2.0 package, with the
+// rules the deployment authored and its operator file in place, upgrades to
+// the base under test with no other package present. The upgrade must succeed
+// (installed, the database consistent), keep both files byte for byte, take
+// 1.2.0's launcher entry away (it is snitch-kde's now), leave the boot
+// setting alone, and restart a running daemon on the new version. The
+// sibling has no BPF LSM, so its daemon can never be up when a postinst asks
+// (group 5): the restart is proven the way group 9 proves update-grub - a
+// stand-in systemctl first in PATH answers the running question and the
+// restart, hands everything else to the real one, and its log must be
+// exactly the three calls an upgrade makes - and the new version by the
+// binary and the unit the restart would run. The group refuses a deb under
+// test that does not sort above 1.2.0, so it can only ever pass as an
+// upgrade. The group purges what it installed.
+const smokeUpgradeScript = `#!/usr/bin/env bash
+set -uo pipefail
+die() { echo "smoke: $DISTRO: 12 upgrade from 1.2.0: FAIL: $*"; exit 1; }
+say() { echo "smoke: $DISTRO: 12 upgrade from 1.2.0: $*"; }
+
+# A host that runs the released 1.2.0 package: nothing of the split is
+# installed yet, and the files the deployment owns are in place - the rules
+# it authored (a valid rules file, as a deployed host has) and the operator
+# file, root-owned 0644, naming on its first line the user besides root who
+# may answer questions (scripts/setup.sh writes it so). dpkg never reads the
+# operator file, so the account only has to exist; nobody is in every image.
+dpkg -s snitch >/dev/null 2>&1 && die "snitch is installed at the start of the group (the purge before it did not happen)"
+oldver=$(dpkg-deb -f /old.deb Version) || die "/old.deb is not a deb this dpkg can read"
+# An upgrade, and only an upgrade: the deb under test must sort above the
+# released package (gt implies unequal). A tag at or below 1.2.0 would have
+# dpkg -i take the package to an older version - other steps than the ones
+# requirement 1.6 asks about - so the group refuses it here, before it has
+# written anything to the sibling.
+dpkg --compare-versions "$PKGVER" gt "$oldver" || die "the deb under test is $PKGVER, not above the released $oldver: no upgrade to prove (tag above $oldver)"
+install -d -m 0755 /etc/snitch
+cat > /etc/snitch/rules.toml <<'AUTHORED'
+# rules.toml - authored on this host by the deployment, never by the package.
+[[program]]
+name  = "backup"
+paths = ["/usr/local/bin/backup"]
+
+[[rule]]
+program = "backup"
+to      = "backup.example.internal"
+proto   = "tcp"
+port    = 443
+verdict = "allow"
+note    = "the backup job's repository, allowed by name"
+AUTHORED
+printf '%s\n' nobody > /etc/snitch/operator
+chown root:root /etc/snitch/operator
+chmod 0644 /etc/snitch/operator
+(cd /etc/snitch && sha256sum rules.toml operator) > /tmp/g12.authored.sha
+
+# 1. The released package over the authored rules, installed as group 1
+# installs the base: dpkg asks about a conffile that predates the package,
+# and the two options are the ones apt passes, so the authored file is kept
+# and the shipped sample parked beside it. Then the state a deployed 1.2.0
+# host is in: the launcher entry on disk, a session bus recommended, both
+# units enabled at boot.
+dpkg -i --force-confdef --force-confold /old.deb </dev/null >/tmp/g12.old.out 2>&1 \
+	|| { rc=$?; cat /tmp/g12.old.out; die "dpkg -i of the released package exited $rc"; }
+dpkg -s snitch > /tmp/g12.old.s 2>/dev/null || die "dpkg -s knows nothing of snitch after the 1.2.0 install"
+grep -q "^Status: install ok installed" /tmp/g12.old.s || die "the released package did not reach install ok installed"
+grep -qxF "Version: $oldver" /tmp/g12.old.s || die "the released package installed as a version other than $oldver"
+grep -q "^Recommends: .*dbus" /tmp/g12.old.s || die "the released package recommends no session bus: not the package this group upgrades from"
+[ -f /usr/share/applications/snitch-tray.desktop ] || die "the released package laid no launcher entry: not the state this group upgrades from"
+(cd /etc/snitch && sha256sum -c /tmp/g12.authored.sha >/dev/null) || die "the released package's own install changed the authored files"
+# units_state demands both units enabled (or not) at the moment the caller names.
+units_state() { # units_state <enabled|not enabled> <moment>
+	local u st
+	for u in snitchd.service snitchd-trial-boot.service; do
+		st=$(systemctl is-enabled "$u" 2>/dev/null)
+		if [ "$1" = enabled ]; then
+			[ "$st" = enabled ] || die "$u is '${st}' $2, expected enabled"
+		else
+			[ "$st" != enabled ] || die "$u is enabled $2, expected not enabled"
+		fi
+	done
+}
+units_state enabled "after the 1.2.0 install"
+
+# 2. The upgrade itself, through a stand-in systemctl first in PATH. It
+# answers the two questions that need a daemon that is up - is it running?
+# yes, as on a deployed host; was the restart ordered? yes - and hands
+# everything else to the real systemctl, so the reload is real. Its log is
+# then the postinst's whole conversation with systemd during the upgrade.
+# The two conffile options stand for what apt passes on every upgrade.
+real_systemctl=$(command -v systemctl) || die "no systemctl on PATH: not the systemd sibling this group needs"
+stubbin=$(mktemp -d) || die "mktemp -d gave no directory for the systemctl stand-in"
+stublog="$stubbin/calls"
+cat > "$stubbin/systemctl" <<STUB
+#!/bin/sh
+printf '%s\n' "\$*" >> "$stublog"
+case "\$*" in
+	"is-active --quiet snitchd.service") exit 0 ;;
+	"try-restart snitchd.service") exit 0 ;;
+esac
+exec "$real_systemctl" "\$@"
+STUB
+chmod 0755 "$stubbin/systemctl"
+PATH="$stubbin:$PATH" dpkg -i --force-confdef --force-confold /deb.deb </dev/null >/tmp/g12.up.out 2>&1 \
+	|| { rc=$?; cat /tmp/g12.up.out; cat "$stublog"; die "dpkg -i of the base over $oldver exited $rc"; }
+
+# 3. It succeeded alone: installed and configured at the new version, the
+# whole database consistent, and no other package involved.
+dpkg -s snitch > /tmp/g12.new.s 2>/dev/null || die "dpkg -s knows nothing of snitch after the upgrade"
+grep -q "^Status: install ok installed" /tmp/g12.new.s || die "after the upgrade the status is not install ok installed (unmet dependencies?)"
+grep -qxF "Version: $PKGVER" /tmp/g12.new.s || die "after the upgrade the version is not $PKGVER"
+grep -qF "Unpacking snitch ($PKGVER) over ($oldver)" /tmp/g12.up.out || { cat /tmp/g12.up.out; die "dpkg did not replace $oldver by $PKGVER"; }
+audit=$(dpkg --audit 2>&1) || { echo "$audit"; die "dpkg --audit exited non-zero after the upgrade"; }
+[ -z "$audit" ] || { echo "$audit" | head -5; die "dpkg --audit reports a broken or half-configured package after the upgrade"; }
+dpkg -s snitch-kde >/dev/null 2>&1 && die "snitch-kde is installed: the upgrade of the base needed another package"
+
+# 4. What the operator wrote is still there, byte for byte.
+(cd /etc/snitch && sha256sum -c /tmp/g12.authored.sha) || die "the upgrade rewrote the rules or the operator file"
+
+# 5. A running daemon was restarted, and on the new version: the postinst's
+# own line; exactly the three calls an upgrade may make - a stop, a start,
+# an enable or a disable on this list would be a maintainer script touching
+# the service state an operator set; and, as far as a sibling without the
+# kernel hook can show it, the binary and the unit the restart would run are
+# the new package's.
+grep -qF "snitch: restarted snitchd.service to run the installed version" /tmp/g12.up.out \
+	|| { cat /tmp/g12.up.out; cat "$stublog"; die "the postinst did not report the restart of the running daemon"; }
+printf '%s\n' daemon-reload "is-active --quiet snitchd.service" "try-restart snitchd.service" | cmp -s - "$stublog" \
+	|| { cat "$stublog"; die "the upgrade asked systemd for more or less than the reload, the running question and the restart"; }
+for member in usr/local/sbin/snitchd usr/lib/systemd/system/snitchd.service; do
+	dpkg-deb --fsys-tarfile /deb.deb | tar -xO "./$member" > /tmp/g12.member || die "the deb's $member could not be extracted"
+	cmp -s "/$member" /tmp/g12.member || die "/$member is not the deb's member after the upgrade"
+done
+v=$(/usr/local/sbin/snitchd -version) || die "snitchd -version exited $?"
+[ "$v" = "v$PKGVER" ] || die "the installed daemon answers $v, expected v$PKGVER"
+units_state enabled "after the upgrade"
+
+# 6. The launcher entry 1.2.0 shipped is gone - it is snitch-kde's now - and
+# the base lists nothing of a desktop, read from the package's list and from
+# the two directories themselves, as group 11 reads them.
+[ ! -e /usr/share/applications/snitch-tray.desktop ] || die "the launcher entry of 1.2.0 is still on disk after the upgrade"
+listed=$(dpkg -L snitch 2>/dev/null) || die "dpkg -L knows nothing of snitch after the upgrade"
+desktop=$(echo "$listed" | grep -E '^/etc/xdg(/|$)|^/usr/share/applications(/|$)|\.desktop$' || true)
+[ -z "$desktop" ] || die "the base lists a desktop file after the upgrade: $(printf '%s' "$desktop" | tr '\n' ' ')"
+others=0
+for dir in /etc/xdg /usr/share/applications; do
+	[ -d "$dir" ] || continue
+	while IFS= read -r -d '' f; do
+		owners=$(dpkg -S "$f" 2>/dev/null | sed 's/:.*//' | tr -d ' ' || true)
+		case ",$owners," in
+			*,snitch,*) die "$f under $dir is the base package's after the upgrade" ;;
+		esac
+		others=$((others + 1))
+	done < <(find "$dir" -type f -print0)
+done
+
+# 7. Back to no package for the groups after this one: purge takes the
+# conffiles, the authored rules included (that is what a purge is); the
+# operator file is the deployment's and stays, so it goes by hand. (The
+# closing say is the last command on purpose: a script exits with the status
+# of its last command, and several of these checks fail by design.)
+dpkg -P snitch </dev/null >/tmp/g12.purge.out 2>&1 || { rc=$?; cat /tmp/g12.purge.out; die "dpkg -P exited $rc"; }
+dpkg -s snitch >/dev/null 2>&1 && die "snitch is still known to dpkg after the purge"
+[ ! -e /etc/snitch/rules.toml ] || die "the rules conffile survived the purge"
+units_state "not enabled" "after the purge"
+rm -f /etc/snitch/operator /etc/snitch/rules.toml.dpkg-dist /tmp/g12.authored.sha /tmp/g12.member
+rmdir /etc/snitch 2>/dev/null || true
+rm -rf "$stubbin"
+say "upgrade $oldver to $PKGVER with no other package: install ok installed, dpkg --audit empty; rules and operator files byte-identical; the postinst asked for the restart of a daemon the stand-in reported running, and for nothing else; snitchd -version answers $v; the launcher entry is gone; both units enabled after the upgrade and not enabled after the purge"
+`
+
 // Smoke is the deb's in-container proof on one contract distro (R5.3): the
 // same deb the release publishes, installed and driven inside the distro's
 // own userspace, systemd as PID 1 included, every assertion group named in
@@ -793,14 +1152,17 @@ func (c *Snitch) smokeLog(ctx context.Context, ctr *dagger.Container, distro Dis
 // smokeContainer is the driver environment: the distro's own base image (the
 // driver IS the distro - its apt, its tar, its diffutils - and lintian runs
 // here for the same reason, R5.4's per-distro policy tags judged by the
-// distro's own lintian), the TLS trust store and curl for the one download
+// distro's own lintian), the TLS trust store and curl for the downloads
 // (the pinned static docker CLI, sha-verified exactly like the go tarball:
 // the CLI is a transport to the host daemon, pinned per version because it is
 // not the distro under test - the driver's docker.sock talks to whatever
-// daemon the host provides). The deb mounts under /deb together with the
-// group scripts, and the socket mounts where the docker CLI expects it. The
-// driver runs as root on purpose: it reads no git (no guards run here - Deb's
-// proof already ran), so the runner-uid pattern has nothing to own.
+// daemon the host provides; and, fetched by the driver script at smoke time,
+// the released 1.2.0 package the upgrade group starts from, whose URL and
+// digest arrive as OLDDEB_URL and OLDDEB_SHA256 from pins.go). The deb mounts
+// under /deb together with the group scripts, and the socket mounts where the
+// docker CLI expects it. The driver runs as root on purpose: it reads no git
+// (no guards run here - Deb's proof already ran), so the runner-uid pattern
+// has nothing to own.
 func smokeContainer(distro Distro, image, version string, deb *dagger.Directory, fake *dagger.File, trayCheck *dagger.File, dockerSocket *dagger.Socket) *dagger.Container {
 	return dag.Container().
 		From(image).
@@ -815,6 +1177,8 @@ func smokeContainer(distro Distro, image, version string, deb *dagger.Directory,
 		WithEnvVariable("IMAGE", image).
 		WithEnvVariable("DEBFILE", "snitch_"+strings.TrimPrefix(version, "v")+"_amd64.deb").
 		WithEnvVariable("PKGVER", strings.TrimPrefix(version, "v")).
+		WithEnvVariable("OLDDEB_URL", oldDebURL).
+		WithEnvVariable("OLDDEB_SHA256", oldDebSHA256).
 		WithEnvVariable("DOCKER_HOST", "unix:///var/run/docker.sock").
 		WithUnixSocket("/var/run/docker.sock", dockerSocket).
 		WithMountedDirectory("/deb", deb).
@@ -829,7 +1193,9 @@ func smokeContainer(distro Distro, image, version string, deb *dagger.Directory,
 		WithNewFile("/smoke/groups/6-installed-check.sh", smokeInstalledCheckScript).
 		WithNewFile("/smoke/groups/7-tray-version.sh", smokeTrayVersionScript).
 		WithNewFile("/smoke/groups/8-tray-headless.sh", smokeTrayHeadlessScript).
-		WithNewFile("/smoke/groups/9-boot-setting.sh", smokeBootSettingScript)
+		WithNewFile("/smoke/groups/9-boot-setting.sh", smokeBootSettingScript).
+		WithNewFile("/smoke/groups/11-base-alone.sh", smokeBaseAloneScript).
+		WithNewFile("/smoke/groups/12-upgrade.sh", smokeUpgradeScript)
 }
 
 // fakeDaemon builds the tray exercise's stand-in: the harness's own build
