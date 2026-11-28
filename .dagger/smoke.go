@@ -1366,14 +1366,16 @@ func (c *Snitch) Smoke(
 // design's `dagger call deb-release` dispatch): the whole deb lane in one
 // invocation - the proof, the assembly, the smoke on both contract distros
 // (lintian inside each) - answering with the one artifact set the release
-// publishes: the deb and its bare-filename sha256 sidecar. ONE Deb call
-// produces the deb this invocation regards: its DistroProof gates the source
-// (clean tree, tag on HEAD) and caches, and the same deb directory passes to
-// both distros' smokes, so no invocation can ever mix binaries from two
-// commits or two tags (5.5's single-published-deb rule holds inside the
-// pipeline, not just across it). Not a +check, for the same reason as Deb
-// itself: the answer is the artifact, the eight-check lint contract keeps
-// its shape, and a release asks for this gate by name when it wants it.
+// publishes (desktop-split 11.1): every package of the package table, as
+// `<name>_<version>_<arch>.deb` beside its bare-filename sha256 sidecar. ONE
+// Deb call produces the packages this invocation regards: its DistroProof
+// gates the source (clean tree, tag on HEAD) and caches, and the same
+// package directory passes to both distros' smokes, so no invocation can
+// ever mix binaries from two commits or two tags (5.5's single-published-deb
+// rule holds inside the pipeline, not just across it). Not a +check, for
+// the same reason as Deb itself: the answer is the artifact, the eight-check
+// lint contract keeps its shape, and a release asks for this gate by name
+// when it wants it.
 func (c *Snitch) DebRelease(
 	ctx context.Context,
 	// The repository root: the checkout whose guards the proof asserts and
@@ -1393,10 +1395,11 @@ func (c *Snitch) DebRelease(
 		fmt.Println("deb-release: version: FAIL")
 		return nil, fmt.Errorf("deb-release: version: the release tag is required (e.g. v0.4.0)")
 	}
-	// The one deb this invocation touches: Deb runs the proof inside (both
-	// distros build, the lists agree or the assembly never starts), prints
-	// the whole chain's own step lines, and returns the exact directory the
-	// smokes below exercise and the caller exports.
+	// The one package set this invocation touches: Deb runs the proof inside
+	// (both distros build, the lists agree or the assembly never starts),
+	// assembles every package of the table, prints the whole chain's own
+	// step lines, and returns the exact directory the smokes below exercise
+	// and the caller exports.
 	deb, err := c.Deb(ctx, source, version)
 	if err != nil {
 		fmt.Println("deb-release: deb: FAIL")
@@ -1424,8 +1427,8 @@ func (c *Snitch) DebRelease(
 		fmt.Printf("deb-release: smoke %s\n", distro)
 	}
 	fmt.Println("deb-release: PASS")
-	// The deb and its sidecar, unchanged: the same directory Deb answered
-	// with, so the release publishes what the smokes proved.
+	// The packages and their sidecars, unchanged: the same directory Deb
+	// answered with, so the release publishes what the smokes proved.
 	return deb, nil
 }
 

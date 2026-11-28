@@ -8,12 +8,16 @@ name: release
 # published as `snitch-linux-amd64` with its checksum. The asset name is pinned (consuming
 # repos match it); the legacy Python client and trial script have retired.
 # Since the ci-debs spec: both artifact lanes build through the Dagger module - the existing
-# static pair (`release-build`, byte-parity with the steps above) and the deb pair
+# static pair (`release-build`, byte-parity with the steps above) and the deb lane
 # (`deb-release`, the proof + assembly + smoke composite) - and the publish job needs both
-# artifact sets before it touches a release. Six assets publish atomically (`snitchd`,
-# `snitchd.sha256`, `snitch-linux-amd64`, `snitch-linux-amd64.sha256`, and the deb +
-# its sha256), and the one existence loop checks all six before any gh call, so the
-# publication is all-or-nothing, never half-way (ci-debs Req 6.3).
+# artifact sets before it touches a release. Since the desktop-split spec (Req 11.1) the deb
+# lane answers every package of the module's package table - today `snitch` and
+# `snitch-kde`; `snitch-hyprland` joins in increment 4 - and the publish job lists each
+# artifact once, its sha256 sidecar derived beside it: a new package is one more entry.
+# Eight assets publish atomically (`snitchd`, `snitchd.sha256`, `snitch-linux-amd64`,
+# `snitch-linux-amd64.sha256`, and the two packages + their sha256s), and the one
+# existence loop checks all eight before any gh call, so the publication is all-or-nothing,
+# never half-way (ci-debs Req 6.3).
 
 on:
   push:
@@ -80,7 +84,20 @@ jobs:
           TAG: ${{ github.ref_name }}
         run: |
           set -euo pipefail
-          assets=(dist/snitchd dist/snitchd.sha256 dist/snitch-linux-amd64 dist/snitch-linux-amd64.sha256 dist-deb/snitch_${GITHUB_REF_NAME#v}_amd64.deb dist-deb/snitch_${GITHUB_REF_NAME#v}_amd64.deb.sha256)
+          version=${GITHUB_REF_NAME#v}
+          # What a release publishes, once (desktop-split Req 11.1): each artifact of the
+          # two lanes by its path, at the tag's version. The loops below derive the rest -
+          # the sha256 sidecar beside each entry, and the check that refuses a release
+          # while one is missing - so a new package is one more entry (snitch-hyprland,
+          # increment 4).
+          published=(
+            "dist/snitchd"
+            "dist/snitch-linux-amd64"
+            "dist-deb/snitch_${version}_amd64.deb"
+            "dist-deb/snitch-kde_${version}_all.deb"
+          )
+          assets=()
+          for f in "${published[@]}"; do assets+=("$f" "$f.sha256"); done
           for f in "${assets[@]}"; do [ -f "$f" ] || { echo "missing asset: $f" >&2; exit 1; }; done
           if gh release view "$TAG" >/dev/null 2>&1; then
             gh release upload "$TAG" "${assets[@]}" --clobber
