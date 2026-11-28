@@ -98,7 +98,7 @@ Rules for this spec:
   - Done when: `dagger call smoke` is green for both distributions with a local throwaway tag
   - _Boundary: .dagger/smoke.go (KDE group, group 8, lintian step), packaging/kde/lintian-overrides, .dagger/deb.go (the install lines of the KDE overrides), internal/lsm/deb*_test.go (their pins)_
   - _Requirements: 2.2, 2.4, 2.5, 11.2, 11.3_
-- [ ] 1.5 The release publishes every package
+- [x] 1.5 The release publishes every package
   - The release job's asset list is derived from one list of packages and binaries with
     their sidecars and fails when one is missing
   - Done when: `dagger call actionlint` is green, and `dagger call deb-release` for a
@@ -667,3 +667,8 @@ Rules for this spec:
   those pins too: its boundary is widened accordingly. Stale "six assets", "one deb" and
   "ten assertion groups" wording outside every boundary (`.dagger/pins.go`, comments in
   `.dagger/smoke.go`, `docs/development.md`) is 1.8's: its boundary is widened too.
+- 1.5: closed with `dagger call actionlint` PASS and the deb lane green on both
+  distributions at 437beea (scratch tag `v1.3.0-split`): the lane's directory holds the base
+  and the KDE package with their sidecars, the four names the publish list derives for the
+  tag. That lane was also the first real run of the hardened fetch of the 1.2.0 deb (the
+  follow-up of 1.4): it downloaded once per distribution without a retry.
