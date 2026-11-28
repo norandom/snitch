@@ -37,29 +37,24 @@ install -d -m 0755 \
 	/pkg/usr/bin \
 	/pkg/usr/lib/snitch \
 	/pkg/usr/lib/systemd/system \
-	/pkg/usr/share/applications \
-	/pkg/etc/xdg/autostart \
 	/pkg/etc/default/grub.d \
 	/pkg/etc/snitch \
 	/pkg/usr/share/doc/snitch \
 	/pkg/usr/share/lintian/overrides
 
 # The binaries the proof covered, nothing else: snitchd at the frozen unit
-# contract path both shipped units name in ExecStart, the tray where the
-# desktop entry's Exec= and every PATH resolve it.
+# contract path both shipped units name in ExecStart, the snitch command
+# (the terminal client) where every PATH resolves it.
 install -m 0755 /dist/snitchd /pkg/usr/local/sbin/snitchd
 install -m 0755 /dist/snitch-linux-amd64 /pkg/usr/bin/snitch
 
 # The repository's own files, shipped byte-identical (the payload table's
 # source column): units enabled at boot by postinst, never started by it, the
-# desktop entry where sessions resolve it and once more in the XDG autostart
-# directory (a conffile, so a local edit survives upgrades), the GRUB drop-in and its helper,
-# the verified sample as the conffile payload, the license where policy puts
-# it, and the overrides record with its written justifications.
+# GRUB drop-in and its helper, the verified sample as the conffile payload,
+# the license where policy puts it, and the overrides record with its written
+# justifications.
 install -m 0644 /src/systemd/snitchd.service /pkg/usr/lib/systemd/system/snitchd.service
 install -m 0644 /src/systemd/snitchd-trial-boot.service /pkg/usr/lib/systemd/system/snitchd-trial-boot.service
-install -m 0644 /src/desktop/snitch-tray.desktop /pkg/usr/share/applications/snitch-tray.desktop
-install -m 0644 /src/desktop/snitch-tray.desktop /pkg/etc/xdg/autostart/snitch-tray.desktop
 install -m 0644 /src/packaging/grub-snitch-lsm.cfg /pkg/etc/default/grub.d/snitch-lsm.cfg
 install -m 0755 /src/packaging/lsm-cmdline.sh /pkg/usr/lib/snitch/lsm-cmdline
 install -m 0644 /src/examples/rules.toml /pkg/etc/snitch/rules.toml
@@ -148,7 +143,7 @@ find /pkg -exec touch -h -d "@$SOURCE_DATE_EPOCH" {} +
 
 // Deb assembles `snitch_<version>_amd64.deb` (requirements 4.1-4.6, 7.2):
 // the distro-proofed forky binaries packaged together with the repository's
-// units, desktop entry and verified sample, in the pinned debian:forky
+// units and verified sample, in the pinned debian:forky
 // builder, deterministically. The flow is guards-first like every build
 // function here: DistroProof runs inside and refuses (clean tree, tag on
 // HEAD) before any packaging work - the assembly is only ever one step of
@@ -156,8 +151,8 @@ find /pkg -exec touch -h -d "@$SOURCE_DATE_EPOCH" {} +
 func (c *Snitch) Deb(
 	ctx context.Context,
 	// The repository root: the checkout whose guards DistroProof asserts,
-	// whose packaging/ inputs, units, desktop entry, license and sample
-	// the tree packs verbatim, and whose owned .git the epoch reads.
+	// whose packaging/ inputs, units, license and sample the tree packs
+	// verbatim, and whose owned .git the epoch reads.
 	// +defaultPath="/"
 	source *dagger.Directory,
 	// The release tag in its `v`-prefixed form (e.g. v0.4.0): the same

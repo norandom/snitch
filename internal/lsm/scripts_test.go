@@ -254,6 +254,9 @@ func TestScriptsPostrm(t *testing.T) {
 	}
 }
 
+// TestScriptsConffiles pins the base package's conffiles: the GRUB drop-in and
+// the sample rules, nothing else. The tray's autostart entry left the base with
+// the desktop split (desktop-split 1.1) and is snitch-kde's.
 func TestScriptsConffiles(t *testing.T) {
 	raw, err := os.ReadFile("../../packaging/conffiles")
 	if err != nil {
@@ -268,5 +271,9 @@ func TestScriptsConffiles(t *testing.T) {
 		if line == "" || !strings.HasPrefix(line, "/") {
 			t.Fatalf("conffiles line %d = %q, want non-empty absolute path", i+1, line)
 		}
+	}
+	want := []string{"/etc/default/grub.d/snitch-lsm.cfg", "/etc/snitch/rules.toml"}
+	if strings.Join(lines, "\n") != strings.Join(want, "\n") {
+		t.Fatalf("conffiles = %q, want exactly the base package's %q", lines, want)
 	}
 }

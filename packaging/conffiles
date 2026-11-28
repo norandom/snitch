@@ -1,3 +1,2 @@
 /etc/default/grub.d/snitch-lsm.cfg
 /etc/snitch/rules.toml
-/etc/xdg/autostart/snitch-tray.desktop

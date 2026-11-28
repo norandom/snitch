@@ -55,7 +55,7 @@ Rules for this spec:
 - Existing goldens are edited only where a task names the edit.
 
 - [ ] 1. Increment 1: the headless base, the KDE package and the open backend
-- [ ] 1.1 The base package without a desktop
+- [x] 1.1 The base package without a desktop
   - The base package's metadata recommends only the kill-switch tool, suggests nothing of a
     desktop, and describes a headless backend with a terminal client; its tree and conffile
     list no longer contain the tray's launcher or autostart entry (this undoes the autostart
@@ -618,3 +618,9 @@ Rules for this spec:
   sub-task. A task whose "Done when" needs the operator's pasted run (2.7, 3.4, 7.3) is
   implemented up to its script and then carries `_Blocked: awaiting the operator's run_`
   until that run is recorded here.
+- 1.1: `internal/lsm/deb_test.go` pins the base tree and the group 2 table by reading the Go
+  constants `debTreeScript` and `smokeFreshInstallScript` by name. Tasks 1.2-1.5 restructure
+  them: re-anchor those tests in the same task; the controller counts `internal/lsm/deb*_test.go`
+  as inside their boundaries. The file is at 297 lines, so new tests go in a new file. The
+  pins see absolute paths only (a relative write after `cd /pkg` is not listed); group 2's
+  closing line derives its file count from the PAYLOAD table.

@@ -248,9 +248,12 @@ grep -q "^Version: $PKGVER" /tmp/g2.s || die "installed version is not $PKGVER"
 
 # The payload table, every file byte-equal to the deb's own member: the GRUB
 # drop-in and helper, the units unpacked at /usr/lib/systemd/system, the sample
-# at /etc/snitch/rules.toml, the binaries, desktop entry, doc, and overrides.
+# at /etc/snitch/rules.toml, the binaries, doc, and overrides.
 mkdir -p /tmp/expect
 dpkg-deb --fsys-tarfile /deb.deb | tar -x -C /tmp/expect || die "the deb's members could not be extracted"
+# checked counts the rows as they pass every check, so the closing line
+# reports the table's size and not a number kept by hand.
+checked=0
 while read -r want_mode f; do
 	[ -f "/tmp/expect/$f" ] || die "the deb ships no $f"
 	[ -f "/$f" ] || die "/$f did not land on the fresh install"
@@ -262,6 +265,7 @@ while read -r want_mode f; do
 	want_sha=$(sha256sum "/tmp/expect/$f" | awk '{print $1}')
 	got_sha=$(sha256sum "/$f" | awk '{print $1}')
 	[ "$got_sha" = "$want_sha" ] || die "/$f sha256 $got_sha != deb member $want_sha"
+	checked=$((checked + 1))
 done <<'PAYLOAD'
 0644 etc/default/grub.d/snitch-lsm.cfg
 0644 etc/snitch/rules.toml
@@ -270,8 +274,6 @@ done <<'PAYLOAD'
 0644 usr/lib/systemd/system/snitchd-trial-boot.service
 0755 usr/local/sbin/snitchd
 0755 usr/bin/snitch
-0644 usr/share/applications/snitch-tray.desktop
-0644 etc/xdg/autostart/snitch-tray.desktop
 0644 usr/share/doc/snitch/copyright
 0644 usr/share/doc/snitch/changelog.Debian.gz
 0644 usr/share/lintian/overrides/snitch
@@ -279,7 +281,7 @@ PAYLOAD
 test -x /usr/local/sbin/snitchd && test -x /usr/bin/snitch && test -x /usr/lib/snitch/lsm-cmdline \
 	|| die "a shipped executable lost its executable bit"
 
-say "Status 'install ok installed', version $PKGVER; all 11 payload files owned 0:0, exact modes, sha256/byte-equal to the deb; executables runnable"
+say "Status 'install ok installed', version $PKGVER; all $checked payload files owned 0:0, exact modes, sha256/byte-equal to the deb; executables runnable"
 `
 
 // smokeUnitVerifyScript is assertion group 3 (5.3's parse verification):
