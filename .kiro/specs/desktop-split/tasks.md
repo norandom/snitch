@@ -88,7 +88,7 @@ Rules for this spec:
   - Done when: `dagger call smoke` is green for both distributions with a local throwaway tag
   - _Boundary: .dagger/smoke.go (two new groups), .dagger/pins.go_
   - _Requirements: 1.3, 1.4, 1.6, 11.2_
-- [ ] 1.4 The smoke proves the KDE package; the checker runs per file
+- [x] 1.4 The smoke proves the KDE package; the checker runs per file
   - New group: files and modes; a per-user disabling entry in a home directory is untouched
     by install, upgrade and removal; installation against a base of another version is
     refused; removal takes the autostart away and leaves the base, its services and a running
@@ -650,3 +650,14 @@ Rules for this spec:
   desktop or graphical library) while 1.2.0's lists dbus; the upgrade 1.2.0 to 1.3.0-split
   leaves the rules and operator files byte-identical, removes the old launcher entry, keeps
   both units enabled and asks the stand-in for exactly one restart.
+- 1.4: closed with the deb lane green on both distributions at c7568df (scratch tag
+  `v1.3.0-split`), on the second run: the first failed before any group because the driver's
+  download of the released 1.2.0 deb stalled (`curl: (35) Recv failure: Connection reset by
+  peer` after 150 s; the same file downloads in 1.5 s from the host). That fetch is the one
+  network step the engine does not cache and has neither a timeout nor a retry; hardening it
+  is queued as a follow-up (timeouts and `--retry-all-errors`, with a pin). Evidence from the
+  lane: group 13's five files all 0:0 and byte-equal to the deb, dpkg's control files exactly
+  `list md5sums` (no maintainer script), systemd asked for nothing through install, removal
+  and reinstall, the user's disabling entry the same file, the entry back after installing
+  again; lintian passes for both package files on both distributions. Group 8's tray exercise
+  runs from inside group 13 and is no longer a driver line of its own.
