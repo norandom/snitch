@@ -272,7 +272,7 @@ graph LR
 | 6.4 | same trace everywhere | popup, tray, tui detail, examples/api.md | Entry.Trace | — |
 | 6.5 | informs only | boundary | — | — |
 | 7.1, 7.3, 7.5, 7.8 | carrier transport marked | internal/tunnel, tunnelfacts.go | Entry.Tunnel, Status.Tunnels | — |
-| 7.2 | excluded from totals, one key | table, tui (`T`) | — | — |
+| 7.2 | excluded from totals, one key | table, tui (`v`) | — | — |
 | 7.4 | inner flows marked | tunnel/routes.go | Entry.Tunnel = "inner" | — |
 | 7.6 | no question on allowed transport | ask.From | — | — |
 | 7.7 | no verdict change | boundary | — | — |
@@ -402,7 +402,7 @@ type TraceStep struct {
 //   Trace []TraceStep; TraceCut bool
 //   Tunnel string            // "transport" | "inner"
 //   Country string; ASN uint32; ASOrg string
-// Entry gains: Origin string ("inbound" | "earlier"), BytesRecv uint64, RateRecv uint64
+// Entry gains: Origin string ("inbound" | "earlier" | "unresolved"), BytesRecv uint64, RateRecv uint64
 // Status gains: Geo *GeoStatus; Tunnels *TunnelStatus; WriteGate bool (never set here)
 // Request gains: TTL string (rule.add); Program string, Path string (series)
 type SeriesPoint struct {
@@ -410,14 +410,15 @@ type SeriesPoint struct {
     Sent uint64    `json:"sent"`
     Recv uint64    `json:"recv"`
 }
-// Reply gains: Series []SeriesPoint; Step string ("1m" | "1h"); From time.Time
+// Reply gains: Series []SeriesPoint; Step string ("1m" | "1h"); From time.Time; RecvCounted bool
 ```
 - `series` (reader): `window` as for `snapshot`; without `program`/`path` the sum over all
   entries excluding `tunnel == "transport"` unless `transport: true`. 15m..1h use the minute
   ring, 24h and 7d the hour ring; `From` is the daemon's start when later than the window's
   start (10.7). The client extends the series live from summaries.
 - A program with id 0 keeps `program: "unknown"` on the wire for old clients and always
-  carries `path`; `unidentified` is `path == ""` with `comm` (5.2, 5.3).
+  carries `path`; `unidentified` is the clients' label for `path == ""` (an event with only
+  `comm`, or the entry of never-bound bytes, marked `origin: "unresolved"`) (5.2, 5.3).
 - Older daemons reject unknown request fields: the popup offers `O`/`X` only when the status
   version is at least the release that adds `ttl`.
 
@@ -446,12 +447,13 @@ func Oldest(entries []api.Entry, r table.Rules, scope ask.Scope) (ask.Question, 
   (advisory lock under the user's config directory); a second start exits 1.
 - `internal/spawn`: `Terminal(cmdline []string, argv ...string) (*exec.Cmd, error)`; the
   configured `terminal = ["foot", "--app-id=snitch-ask", "-e"]` is an argument vector, never
-  a shell string.
+  a shell string. `snitch watch -terminal ARGS...` overrides the configuration; the
+  Hyprland snippets start the watcher that way, so a fresh install needs no configuration file.
 
 #### tui views
 - `view` becomes an enum: overview, egress, places, bandwidth, protocols; `help` is an
-  overlay. Keys: `e` (existing), `m` map, `b` bandwidth, `p` protocols, `?` help, `T`
-  include tunnel transport; in a chart `[` `]` step to the previous/next program (10.2). The
+  overlay. Keys: `e` (existing), `m` map, `b` bandwidth, `p` protocols, `?` help, `v`
+  include tunnel transport (`T` is the trial key and stays); in a chart `[` `]` step to the previous/next program (10.2). The
   overview key line gives up its least-used hint for `? help`; all keys are in the overlay.
 - `viewmap.go`: `geomap.Project(lat, lon, w, h)`; land from the mask at braille resolution,
   marks sized in three steps by log of the measure, allowed and denied by glyph and style
