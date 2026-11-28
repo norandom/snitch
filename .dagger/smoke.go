@@ -77,7 +77,29 @@ trap cleanup EXIT
 # against the release sidecar, which is not fetched, so nothing the run
 # downloads can vouch for itself. Before the sibling boots: a release host
 # that does not answer then costs seconds and leaves no container behind.
-curl -fsSL -o /tmp/old.deb "$OLDDEB_URL" || die "stage: the released 1.2.0 deb could not be fetched from $OLDDEB_URL"
+#
+# The fetch is the one network step the engine does not cache, and the
+# first lane run of 1.4 lost its lane to it: a connection that sat 150 s
+# and was then reset (curl 35), with no timeout and no retry behind it.
+# So the wait is bounded and every failed attempt gets another: 20 s for
+# the handshakes (the phase that stalled), 300 s for one attempt (the
+# 14 MB file then needs 47 KB/s, far under what a release host or a
+# runner gives), five retries 3 s apart, on every error - curl retries
+# a timeout by itself, not a reset. No retry is decided once 600 s have
+# passed since the first attempt, the pauses included, and a 503 whose
+# Retry-After would not fit in what is left is not slept at all, so the
+# host cannot stretch the wait: one that stalls costs two attempts, one
+# that resets keeps all five retries. curl decides a retry before its
+# pause, so the last one can begin as late as 603 s, and the lane ends
+# on the die line within 903 s (600 + 3 + 300) instead of hanging. Not
+# -s: no progress meter, but warnings, so every retry stands in the log.
+#
+# One failure ends on the next line instead: a 503 whose Retry-After is
+# not slept makes curl print its (22) line and exit 0 without writing
+# the file, so the fetch's die does not fire. The lane still stops, on
+# the digest check, whose "sha256 mismatch" then names a file that is
+# missing or unfinished, not one that was replaced.
+curl -fL --no-progress-meter --connect-timeout 20 --max-time 300 --retry 5 --retry-delay 3 --retry-max-time 600 --retry-all-errors -o /tmp/old.deb "$OLDDEB_URL" || die "stage: the released 1.2.0 deb could not be fetched from $OLDDEB_URL"
 printf '%s  %s\n' "$OLDDEB_SHA256" /tmp/old.deb | sha256sum -c - >/dev/null \
 	|| die "stage: the fetched 1.2.0 deb is not the pinned release (sha256 mismatch)"
 
