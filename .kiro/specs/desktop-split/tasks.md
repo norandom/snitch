@@ -78,7 +78,7 @@ Rules for this spec:
     `dpkg-deb -f` shows the relations above
   - _Boundary: .dagger/deb.go, packaging/kde/control, desktop/snitch-tray.desktop_
   - _Requirements: 1.6, 2.1, 2.3, 2.6, 11.1, 11.4_
-- [ ] 1.3 The smoke proves the base alone and the upgrade
+- [x] 1.3 The smoke proves the base alone and the upgrade
   - New groups on both distributions: the base alone (no desktop file; a simulated `apt`
     install with recommended packages lists no session bus, desktop environment or graphical
     library; the terminal verbs answer against the stand-in daemon); upgrade from the
@@ -642,3 +642,11 @@ Rules for this spec:
   commit's epoch and the same version, give byte-identical files for both packages and their
   sidecars (`snitch` fcc52c07..., `snitch-kde` b010abcd...); `dpkg-deb -f` shows every
   relation. The KDE package's three lintian error-class tags are 1.4's overrides.
+- 1.3: closed with the deb lane green on both distributions at be2daa4 (scratch tag
+  `v1.3.0-split`). The scratch tag must sort above 1.2.0 (group 12 refuses anything else)
+  and, from 1.4 on, at or above 1.3.0 (the KDE package declares `Breaks`/`Replaces:
+  snitch (<< 1.3.0)`). Evidence from the lane: on a host with nothing installed the base's
+  closure with recommends is 14 packages (bpftool and its library chain; no session bus,
+  desktop or graphical library) while 1.2.0's lists dbus; the upgrade 1.2.0 to 1.3.0-split
+  leaves the rules and operator files byte-identical, removes the old launcher entry, keeps
+  both units enabled and asks the stand-in for exactly one restart.
