@@ -473,9 +473,16 @@ func Oldest(entries []api.Entry, r table.Rules, scope ask.Scope) (ask.Question, 
 | Package | Arch | Contents | Relations | Maintainer scripts |
 |---------|------|----------|-----------|--------------------|
 | `snitch` | amd64 | daemon, `snitch`, units, GRUB drop-in, helper, sample rules, docs | Recommends `bpftool` | postinst, prerm, postrm (unchanged) |
-| `snitch-kde` | all | `/etc/xdg/autostart/snitch-tray.desktop` (conffile), `/usr/share/applications/snitch-tray.desktop` | Depends `snitch (= V)`; Recommends session bus; Suggests plasma-workspace, breeze-icon-theme; Breaks+Replaces `snitch (<< 1.3.0)` | none |
+| `snitch-kde` | all | `/etc/xdg/autostart/snitch-tray.desktop` (conffile), `/usr/share/applications/snitch-tray.desktop` | Depends `snitch (= V)`; Recommends session bus; Suggests plasma-workspace, breeze-icon-theme; Breaks+Replaces `snitch (<< 1.3.0)` | postrm only (see the note below) |
 | `snitch-hyprland` | all | `/usr/share/snitch/hyprland/snitch.conf`, `snitch.lua`, `waybar-snitch.jsonc` | Depends `snitch (= V)`; Suggests waybar, foot | none |
 
+- Amendment (operator's ruling, 2026-11-28, found by the review of task 1.2): `snitch-kde`
+  ships one maintainer script, a `postrm` that unlinks `/etc/xdg/autostart/snitch-tray.desktop`
+  on `remove` and does nothing on any other action. dpkg keeps a conffile on remove and deletes
+  it only on purge, so without that script `apt remove snitch-kde` would leave the tray starting
+  in new sessions (against 2.5). The script starts, stops and enables nothing and changes no
+  mode (2.6); a user's own disabling entry lives in their home directory and is never touched
+  (2.4); an administrator's edit of the system entry survives upgrades and goes with the package.
 - `deb.go`: one `debTree(name)` per package with its own control, doc directory, changelog
   and md5sums; the version literal is substituted into `Depends`. Same epoch and compression
   flags, so each stays reproducible (11.4).

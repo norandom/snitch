@@ -69,12 +69,14 @@ Rules for this spec:
   - One tree per package from one function, written so a third package is one more table
     entry: the KDE package holds the autostart entry as a conffile and the launcher entry,
     depends on the base at the same literal version, recommends a session bus, suggests
-    Plasma, and declares that it replaces the files the 1.2.0 base shipped; it has no
-    maintainer script; each package has its own documentation directory, changelog,
+    Plasma, and declares that it replaces the files the 1.2.0 base shipped; its only maintainer
+    script is a `postrm` that unlinks the autostart entry on remove and does nothing on any
+    other action (operator's ruling 2026-11-28: a conffile survives remove; see the design's
+    amendment); each package has its own documentation directory, changelog,
     checksums and sidecar; same epoch and compression for both
   - Done when: two builds of the same commit give byte-identical files for both packages and
     `dpkg-deb -f` shows the relations above
-  - _Boundary: .dagger/deb.go, packaging/kde/control, packaging/kde/conffiles, desktop/snitch-tray.desktop_
+  - _Boundary: .dagger/deb.go, packaging/kde/control, packaging/kde/conffiles, packaging/kde/postrm.sh, .dagger/checks.go (the shellcheck glob for package scripts), desktop/snitch-tray.desktop_
   - _Requirements: 1.6, 2.1, 2.3, 2.6, 11.1, 11.4_
 - [ ] 1.3 The smoke proves the base alone and the upgrade
   - New groups on both distributions: the base alone (no desktop file; a simulated `apt`
@@ -94,7 +96,7 @@ Rules for this spec:
     exercise runs after this package's install
   - The package checker runs once per package file at the committed threshold
   - Done when: `dagger call smoke` is green for both distributions with a local throwaway tag
-  - _Boundary: .dagger/smoke.go (KDE group, group 8, lintian step), packaging/kde/lintian-overrides_
+  - _Boundary: .dagger/smoke.go (KDE group, group 8, lintian step), packaging/kde/lintian-overrides, .dagger/deb.go (the install lines of the KDE overrides), internal/lsm/deb*_test.go (their pins)_
   - _Requirements: 2.2, 2.4, 2.5, 11.2, 11.3_
 - [ ] 1.5 The release publishes every package
   - The release job's asset list is derived from one list of packages and binaries with
@@ -624,3 +626,10 @@ Rules for this spec:
   as inside their boundaries. The file is at 297 lines, so new tests go in a new file. The
   pins see absolute paths only (a relative write after `cd /pkg` is not listed); group 2's
   closing line derives its file count from the PAYLOAD table.
+- 1.2 (round 1, REJECTED): the review found that the design's conffile autostart entry
+  survives `apt remove snitch-kde` (dpkg deletes conffiles only on purge), against requirement
+  2.5. The operator ruled: `snitch-kde` ships a `postrm` that unlinks the entry on remove.
+  Design and task amended. Also widened by the controller: 1.2 adds the `packaging/*/*.sh`
+  glob to the shellcheck step (`.dagger/checks.go` globs `packaging/*.sh` only), and 1.4 owns
+  the KDE lintian overrides' install line in `.dagger/deb.go` (lintian 2.144 gives the
+  uncompressed KDE deb two error-class tags the base overrides) with its pins.
