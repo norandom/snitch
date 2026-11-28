@@ -216,6 +216,10 @@ upgrade, `prerm` stop + disable on remove).
 Not done yet, in order:
 
 1. `write-gate` (mandatory follow-up: API writes currently authorise by uid alone; harden loosening writes and `trial`/`keep`), then `popups-trace` (alert popups `watch`/`ask` + kernel-side process trace).
+   Also open (roadmap): `unknown-bucket` (exe identity on every event, no `unknown` rows),
+   `vpn-double-count` (tunnel daemon's transport counted apart from the apps' traffic), and
+   `geoip-charts` (local GeoIP DB; TUI world map with destination marks, bandwidth line chart
+   global or per application, protocols-by-port chart).
 2. Velociraptor (server in the k3s cluster at 10.0.0.63) enrichment: it supplies the
    CrowdStrike-style graph (process tree -> socket -> destination) behind a verdict. OpenObserve
    (http://10.0.0.54:40002, org default; OTLP gateway in k3s :4317/:4318) gets one batch per
