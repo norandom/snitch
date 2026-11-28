@@ -134,7 +134,7 @@ Rules for this spec:
     follows, other desktops use the terminal client and the front-end guide; `docs/tray.md`,
     `docs/ci-debs.md` and the steering files state the package split
   - Done when: the README's install section names the packages and links the guide
-  - _Boundary: README.md, docs/tray.md, docs/ci-debs.md, .kiro/steering/*.md, CLAUDE.md_
+  - _Boundary: README.md, docs/tray.md, docs/ci-debs.md, docs/development.md, .kiro/steering/*.md, CLAUDE.md, .dagger/pins.go and .dagger/smoke.go (comments only: the stale "six assets", "one deb" and "ten groups" wording)_
   - _Depends: 1.7_
   - _Requirements: 11.5, 12.6_
 
@@ -375,7 +375,7 @@ Rules for this spec:
     gains it
   - Done when: `dagger call smoke` is green for both distributions and the release output
     directory holds three packages
-  - _Boundary: .dagger/deb.go (table entry), packaging/hyprland/control, .dagger/smoke.go (Hyprland group), .github/workflows/release.yml_
+  - _Boundary: .dagger/deb.go (table entry), packaging/hyprland/control, packaging/hyprland/lintian-overrides, .dagger/smoke.go (Hyprland group, lintian per file already), .github/workflows/release.yml (one more entry), internal/lsm/release_test.go, internal/lsm/releasepins_test.go, internal/lsm/debpkg_test.go, internal/lsm/debkde_test.go (the pins that count packages and assets)_
   - _Depends: 4.6, 4.8_
   - _Requirements: 3.1, 3.6, 11.1, 11.2, 11.3_
 - [ ] 4.10 Documentation of the question
@@ -661,3 +661,9 @@ Rules for this spec:
   and reinstall, the user's disabling entry the same file, the entry back after installing
   again; lintian passes for both package files on both distributions. Group 8's tray exercise
   runs from inside group 13 and is no longer a driver line of its own.
+- 1.5 (review): the release workflow's `published=(...)` list is the one place a new
+  package is added. `internal/lsm/release_test.go` pins exactly eight assets and
+  `debpkg_test.go` pins the package table's two names, so 4.9 (the Hyprland package) edits
+  those pins too: its boundary is widened accordingly. Stale "six assets", "one deb" and
+  "ten assertion groups" wording outside every boundary (`.dagger/pins.go`, comments in
+  `.dagger/smoke.go`, `docs/development.md`) is 1.8's: its boundary is widened too.
