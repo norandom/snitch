@@ -67,16 +67,16 @@ Rules for this spec:
   - _Requirements: 1.1, 1.2, 1.5_
 - [ ] 1.2 The package function builds the base and the KDE package
   - One tree per package from one function, written so a third package is one more table
-    entry: the KDE package holds the autostart entry as a conffile and the launcher entry,
+    entry: the KDE package holds the autostart entry and the launcher entry,
     depends on the base at the same literal version, recommends a session bus, suggests
-    Plasma, and declares that it replaces the files the 1.2.0 base shipped; its only maintainer
-    script is a `postrm` that unlinks the autostart entry on remove and does nothing on any
-    other action (operator's ruling 2026-11-28: a conffile survives remove; see the design's
-    amendment); each package has its own documentation directory, changelog,
+    Plasma, and declares that it replaces the files the 1.2.0 base shipped; its autostart
+    entry is a regular file and it has no maintainer script (operator's ruling 2026-11-28: a
+    conffile survives remove, and one a script deleted is not restored on reinstall; see the
+    design's amendment); each package has its own documentation directory, changelog,
     checksums and sidecar; same epoch and compression for both
   - Done when: two builds of the same commit give byte-identical files for both packages and
     `dpkg-deb -f` shows the relations above
-  - _Boundary: .dagger/deb.go, packaging/kde/control, packaging/kde/conffiles, packaging/kde/postrm.sh, .dagger/checks.go (the shellcheck glob for package scripts), desktop/snitch-tray.desktop_
+  - _Boundary: .dagger/deb.go, packaging/kde/control, desktop/snitch-tray.desktop_
   - _Requirements: 1.6, 2.1, 2.3, 2.6, 11.1, 11.4_
 - [ ] 1.3 The smoke proves the base alone and the upgrade
   - New groups on both distributions: the base alone (no desktop file; a simulated `apt`
@@ -89,10 +89,10 @@ Rules for this spec:
   - _Boundary: .dagger/smoke.go (two new groups), .dagger/pins.go_
   - _Requirements: 1.3, 1.4, 1.6, 11.2_
 - [ ] 1.4 The smoke proves the KDE package; the checker runs per file
-  - New group: files and modes; the system autostart entry edited locally survives a
-    reinstall, and a per-user disabling entry in a home directory is untouched by it;
-    installation against a base of another version is refused; removal takes the autostart
-    away and leaves the base, its services and a running daemon; the tray's headless
+  - New group: files and modes; a per-user disabling entry in a home directory is untouched
+    by install, upgrade and removal; installation against a base of another version is
+    refused; removal takes the autostart away and leaves the base, its services and a running
+    daemon; installing again brings the autostart entry back; the tray's headless
     exercise runs after this package's install
   - The package checker runs once per package file at the committed threshold
   - Done when: `dagger call smoke` is green for both distributions with a local throwaway tag
@@ -626,10 +626,13 @@ Rules for this spec:
   as inside their boundaries. The file is at 297 lines, so new tests go in a new file. The
   pins see absolute paths only (a relative write after `cd /pkg` is not listed); group 2's
   closing line derives its file count from the PAYLOAD table.
-- 1.2 (round 1, REJECTED): the review found that the design's conffile autostart entry
-  survives `apt remove snitch-kde` (dpkg deletes conffiles only on purge), against requirement
-  2.5. The operator ruled: `snitch-kde` ships a `postrm` that unlinks the entry on remove.
-  Design and task amended. Also widened by the controller: 1.2 adds the `packaging/*/*.sh`
-  glob to the shellcheck step (`.dagger/checks.go` globs `packaging/*.sh` only), and 1.4 owns
-  the KDE lintian overrides' install line in `.dagger/deb.go` (lintian 2.144 gives the
-  uncompressed KDE deb two error-class tags the base overrides) with its pins.
+- 1.2 (two REJECTED rounds): round 1 found that the design's conffile autostart entry
+  survives `apt remove snitch-kde` (dpkg deletes conffiles only on purge), against 2.5. The
+  operator first ruled for a `postrm` that unlinks the entry on remove; round 2 found that
+  dpkg then treats the entry as deleted by the administrator and a reinstall does not restore
+  it (against 2.2). Final ruling: the entry is a regular file and `snitch-kde` has no
+  maintainer script. Design and tasks amended. Widened by the controller: 1.4 owns the KDE
+  lintian overrides' install line in `.dagger/deb.go` and its pins (lintian 2.144 gives the
+  uncompressed KDE deb two error-class tags the base overrides; a non-conffile entry under
+  `/etc` may add `file-in-etc-not-marked-as-conffile`, to be overridden with the design's
+  justification).

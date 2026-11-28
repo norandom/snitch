@@ -179,7 +179,7 @@ cmd/snitch/
 └── apiverb.go              # NEW verb: pass request lines, print reply lines
 packaging/
 ├── control                 # base: Recommends bpftool only
-├── kde/control, kde/conffiles            # NEW
+├── kde/control                            # NEW
 ├── hyprland/control                       # NEW
 ├── hyprland/snitch.conf, snitch.lua       # NEW compositor snippets (0.53 / 0.57)
 └── hyprland/waybar-snitch.jsonc           # NEW bar example
@@ -473,16 +473,21 @@ func Oldest(entries []api.Entry, r table.Rules, scope ask.Scope) (ask.Question, 
 | Package | Arch | Contents | Relations | Maintainer scripts |
 |---------|------|----------|-----------|--------------------|
 | `snitch` | amd64 | daemon, `snitch`, units, GRUB drop-in, helper, sample rules, docs | Recommends `bpftool` | postinst, prerm, postrm (unchanged) |
-| `snitch-kde` | all | `/etc/xdg/autostart/snitch-tray.desktop` (conffile), `/usr/share/applications/snitch-tray.desktop` | Depends `snitch (= V)`; Recommends session bus; Suggests plasma-workspace, breeze-icon-theme; Breaks+Replaces `snitch (<< 1.3.0)` | postrm only (see the note below) |
+| `snitch-kde` | all | `/etc/xdg/autostart/snitch-tray.desktop` (regular file; see the note below), `/usr/share/applications/snitch-tray.desktop` | Depends `snitch (= V)`; Recommends session bus; Suggests plasma-workspace, breeze-icon-theme; Breaks+Replaces `snitch (<< 1.3.0)` | none |
 | `snitch-hyprland` | all | `/usr/share/snitch/hyprland/snitch.conf`, `snitch.lua`, `waybar-snitch.jsonc` | Depends `snitch (= V)`; Suggests waybar, foot | none |
 
-- Amendment (operator's ruling, 2026-11-28, found by the review of task 1.2): `snitch-kde`
-  ships one maintainer script, a `postrm` that unlinks `/etc/xdg/autostart/snitch-tray.desktop`
-  on `remove` and does nothing on any other action. dpkg keeps a conffile on remove and deletes
-  it only on purge, so without that script `apt remove snitch-kde` would leave the tray starting
-  in new sessions (against 2.5). The script starts, stops and enables nothing and changes no
-  mode (2.6); a user's own disabling entry lives in their home directory and is never touched
-  (2.4); an administrator's edit of the system entry survives upgrades and goes with the package.
+- Amendment (operator's rulings, 2026-11-28, found by the two reviews of task 1.2): the
+  autostart entry is a regular file, not a conffile, and `snitch-kde` ships no maintainer
+  script. dpkg keeps a conffile on remove and deletes it only on purge, so a conffile would
+  leave the tray starting after `apt remove snitch-kde` (against 2.5). Deleting it from a
+  `postrm` was ruled first and rejected in the second review: dpkg then treats the entry as
+  deleted by the administrator, and a reinstall does not restore it (against 2.2; reproduced
+  with apt in `debian:forky`). A regular file leaves with the package and returns with every
+  install. A user's own disabling entry lives in their home directory and is never touched
+  (2.4); an administrator's edit of the system entry is replaced on upgrade, so a system-wide
+  change belongs in a site or user autostart directory that overrides it. If lintian reports
+  `file-in-etc-not-marked-as-conffile` for the entry, the package carries an override with
+  this justification (11.3, task 1.4).
 - `deb.go`: one `debTree(name)` per package with its own control, doc directory, changelog
   and md5sums; the version literal is substituted into `Depends`. Same epoch and compression
   flags, so each stays reproducible (11.4).
