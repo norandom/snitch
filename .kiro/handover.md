@@ -338,7 +338,8 @@ everyone" list when publishing:
 - **`snitch egress` scrolls**: a graph taller than the terminal no longer loses its lower
   programs and the key line (a defect of 1.2.0); the movement keys scroll it and a position
   line shows where you are.
-Still open before the tag: the result of `dagger call rugged` (see section 0), and a look at
+`dagger call rugged --fuzz-duration 60s` on the workstation at 2d879c1 (the code of
+c373ed3): exit 0 after 17 minutes, 2026-11-29. Still open before the tag: a look at
 `snitch egress` on a real terminal (80x24, more than ten programs, `pgdown`, `end`). Commits
 after c373ed3 are documents only; a tag on a later commit needs no second root run unless
 code changed.
