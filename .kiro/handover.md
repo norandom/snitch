@@ -42,12 +42,18 @@ and only then ticked.
   left. The controller's decision for round 2: the trace displaces the pane's `rule` line
   when no rule decided the row (it then reads only `(none)`), else the `mode` line; three
   new goldens; two more untrue sentences reworded; the absolutes audit rerun.
-- The round-2 rework was dispatched to the implementer and had not reported when this file
-  was written. To continue: `git status --short` and `git diff` show the work (files under
-  `internal/ask`, `internal/tui`, `internal/tray`, `internal/sni`, `docs/tui.md`,
-  `docs/tray.md`, three new goldens in `internal/tui/testdata`). Run the gate (section 6),
-  then a FRESH review against task 3.3's text and the decision above, then commit WITHOUT
-  the tick, run the lint set, tick with a note.
+- The round-2 rework is DONE and sits uncommitted in the working tree, reported
+  READY_FOR_REVIEW (its own gates green: race runs, the pinned golangci-lint, three new
+  goldens `trace_overview`, `trace_cut`, `trace_ruled`, the 21 existing goldens
+  byte-identical). It has NOT been reviewed in round 2 and not committed. To continue:
+  `git status --short` and `git diff` show the work (files under `internal/ask`,
+  `internal/tui`, `internal/tray`, `internal/sni`, `docs/tui.md`, `docs/tray.md`, three new
+  goldens in `internal/tui/testdata`). Run the gate (section 6), then a FRESH review against
+  task 3.3's text and the decision above (the round-1 reviewer's findings: the mode text is
+  cut in the header at 80 columns; a line shortened inside a step does not show every step),
+  then commit WITHOUT the tick, run the lint set, tick with a note. The implementer left one
+  open choice: a ruled row with exactly one rule has a blank seventh line, where the trace
+  could sit while the mode line stays.
 - The task's boundary is widened in `tasks.md` (the tests beside the listed files,
   `docs/tui.md`, `docs/tray.md`; `internal/tray/notes.go` stands in for the listed
   `questions.go`: `noteQuestion` lives there).
