@@ -3,15 +3,22 @@
 # tui-check (spec tui, task 8.6, requirements 15.4, 15.5): host check for snitch.
 # Run as an ordinary user, never as root.
 #
-# usage: scripts/tui-check.sh [-api PATH] [--trial] [-h]
+# --trace ADDR (desktop-split 3.4, run by scripts/root-checks.sh on the dev VM): only the build,
+# the daemon probe and one screen step, after short-lived clients connected to ADDR and exited:
+# the API's row for ADDR carries a trace of at least three levels, the overview titles no row
+# `unknown`, and that row's detail pane shows the trace with at least three levels. Read-only:
+# it searches and moves the selection, and sends no write request.
+#
+# usage: scripts/tui-check.sh [-api PATH] [--trial] [--trace ADDR] [-h]
 set -eu
 
 usage() {
   cat <<'U'
-usage: scripts/tui-check.sh [-api PATH] [--trial] [-h]
+usage: scripts/tui-check.sh [-api PATH] [--trial] [--trace ADDR] [-h]
   run as an ordinary user, never as root (exit 2)
   -api <path>  daemon Unix socket path (default /run/snitch/api.sock)
   --trial      also check T -> y -> deadline -> E -> monitor (requires explicit operator go)
+  --trace <a>  only the trace screen step for the clients' destination a (root-checks.sh)
   -h           this text
 exit 0 every step passed (or skipped cleanly for fake/reader), 1 a step failed, 2 usage/refusal
 U
@@ -19,6 +26,7 @@ U
 
 api=/run/snitch/api.sock
 trial=0
+trace_addr=""
 while [ $# -gt 0 ]; do
   case "$1" in
     -api|--api)
@@ -32,6 +40,11 @@ while [ $# -gt 0 ]; do
       ;;
     --trial)
       trial=1
+      ;;
+    --trace)
+      [ $# -ge 2 ] && [ -n "$2" ] || { printf '%s\n' "--trace needs the clients' destination address" >&2; exit 2; }
+      trace_addr=$2
+      shift
       ;;
     -h|--help)
       usage
@@ -160,9 +173,10 @@ def clean_ansi(raw):
 
 
 class PtySession:
-    def __init__(self, bin_path, api_path):
+    def __init__(self, bin_path, api_path, rows=30, cols=100):
         self.master, slave = pty.openpty()
-        fcntl.ioctl(slave, termios.TIOCSWINSZ, struct.pack("HHHH", 30, 100, 0, 0))
+        self.rows, self.cols = rows, cols
+        fcntl.ioctl(slave, termios.TIOCSWINSZ, struct.pack("HHHH", rows, cols, 0, 0))
 
         def preexec():
             os.setsid()
@@ -208,6 +222,18 @@ class PtySession:
         os.write(self.master, data)
         self.drain(pause)
 
+    def repaint(self, settle=0.8):
+        # The screen as one whole frame: the renderer writes only what changed between two
+        # frames, so a line read from the stream can be a part of a line. A size change makes
+        # it draw the whole frame again (SIGWINCH through the PTY); the text after the second
+        # change is that frame.
+        fcntl.ioctl(self.master, termios.TIOCSWINSZ, struct.pack("HHHH", self.rows, self.cols - 1, 0, 0))
+        self.drain(0.4)
+        mark = len(self.buf)
+        fcntl.ioctl(self.master, termios.TIOCSWINSZ, struct.pack("HHHH", self.rows, self.cols, 0, 0))
+        self.drain(settle)
+        return clean_ansi(self.buf[mark:])
+
     def close(self, quit_timeout=3.0):
         try:
             if self.proc.poll() is None:
@@ -244,6 +270,34 @@ def check_nondumpable(pid):
             raise RuntimeError(f"opened {mem_path} unexpectedly")
     except PermissionError:
         pass
+
+
+TRACE_SEP = " \u203a "   # internal/ask's TraceSep
+TRACE_CUT = " \u2026 cut"  # internal/ask's TraceCutMark
+ROW_TITLE = re.compile(r"^\s*\[.\]\s+([\u2502\u251c\u2514\u2500 ]*)(?:[v>\u203a]\s+)?(\S(?:.*?\S)?)(?:\s{2,}|\s*$)")
+
+
+def step_name(step):
+    # internal/ask's StepName: a configured name, else the path, else the pid alone
+    if step.get("program") not in (None, "", "unknown"):
+        return step["program"]
+    return step.get("path") or "pid %s" % step.get("pid")
+
+
+def row_titles(text):
+    # The titles of the overview's rows on a frame (the checkbox, the tree glyphs, the
+    # open/closed mark, then the title up to two spaces), with each one's depth (0: a program).
+    out = []
+    for line in text.split("\n"):
+        m = ROW_TITLE.match(line)
+        if m:
+            out.append((len(m.group(1).replace(" ", "")), m.group(2)))
+    return out
+
+
+def trace_lines(text):
+    # The detail pane's trace line(s) on a frame: "trace" then the rendered steps.
+    return [m.group(1) for m in re.finditer(r"(?m)^\s*trace\s{2,}(\S.*?)\s*$", text)]
 
 
 def runtime_snitch_entries(rt_dir):
@@ -571,6 +625,82 @@ elif cmd == "pty-hook-inactive":
         except OSError:
             pass
 
+elif cmd == "pty-trace":
+    # desktop-split 3.4 (Req 5.4, 6.2): after short-lived clients connected to target and
+    # exited, the API's row for target carries a trace of at least three levels, the overview
+    # titles no row "unknown", and the row's detail pane shows that trace with three levels.
+    bin_path, target = args[0], args[1]
+    entry, seen = None, []
+    deadline = time.monotonic() + 10.0
+    while time.monotonic() < deadline:
+        _, reply = api_exchange({"type": "snapshot", "id": 1, "window": "1h"})
+        seen = [e for e in reply.get("entries", []) if e.get("addr") == target]
+        with_trace = [e for e in seen if e.get("trace")]
+        if with_trace:
+            entry = with_trace[0]
+            break
+        time.sleep(0.3)
+    if entry is None:
+        raise RuntimeError(f"no row for {target} with a trace in the 1h snapshot; rows for it: {seen}")
+    steps = entry["trace"]
+    rendered = TRACE_SEP.join(step_name(st) for st in steps) + (TRACE_CUT if entry.get("traceCut") else "")
+    print(f"api: row {entry.get('program')} {entry.get('path') or '(no path)'} -> {target}:{entry.get('port')} "
+          f"{entry.get('protocol')}: trace of {len(steps)} level(s){', cut' if entry.get('traceCut') else ''}: {rendered}")
+    if len(steps) < 3:
+        raise RuntimeError(f"the API's trace has {len(steps)} level(s), want at least 3")
+    sess = PtySession(bin_path, sock_path, rows=60, cols=220)
+    try:
+        if sess.wait_for("snitch | last ", timeout=6.0) is None:
+            raise RuntimeError("overview header did not render")
+        if sess.wait_for("mode: monitor", timeout=4.0) is None:
+            raise RuntimeError("overview did not show mode: monitor")
+        sess.drain(1.0)  # the first snapshot's rows
+        frame = sess.repaint()
+        titles = row_titles(frame)
+        programs = [t for d, t in titles if d == 0]
+        bad = sorted({t for _, t in titles if t == "unknown" or t.startswith("unknown ")})
+        if bad:
+            raise RuntimeError(f"rows titled unknown on the overview: {bad}; program rows: {programs}")
+        if not programs:
+            raise RuntimeError("no program row read on the overview frame")
+        print(f"screen: {len(programs)} program row(s), none titled unknown: {', '.join(programs)}")
+        mark = len(sess.buf)
+        sess.send(b"/", pause=0.12)
+        if sess.wait_for("/_", timeout=3.0, since=mark) is None:
+            raise RuntimeError("search bar did not open on '/'")
+        mark = len(sess.buf)
+        sess.send(target.encode(), pause=0.12)
+        sess.send(b"\r", pause=0.15)
+        if sess.wait_for(f"search: {target}", timeout=4.0, since=mark) is None:
+            raise RuntimeError("search filter did not apply")
+        sess.send(b"\x1b[H", pause=0.10)  # home
+        found_row = False
+        for _ in range(12):
+            mark = len(sess.buf)
+            sess.send(b"\r", pause=0.08)    # open row if collapsed
+            sess.send(b"\x1b[B", pause=0.10)  # down
+            if sess.wait_for(f"\u203a {target}:", timeout=0.35, since=mark) is not None:
+                found_row = True
+                break
+        if not found_row:
+            raise RuntimeError(f"could not select the address row for {target}")
+        sess.drain(0.3)
+        lines = trace_lines(sess.repaint())
+        if not lines:
+            raise RuntimeError(f"the detail pane of {target}'s row shows no trace line")
+        shown = lines[-1]
+        body = shown[: -len(TRACE_CUT)] if shown.endswith(TRACE_CUT) else shown
+        levels = len(body.split(TRACE_SEP))
+        print(f"screen: the row of {target} shows a trace of {levels} level(s): {shown}")
+        if levels < 3:
+            raise RuntimeError(f"the detail pane's trace has {levels} level(s), want at least 3")
+        rc = sess.close()
+        if rc != 0:
+            raise RuntimeError(f"snitch exited {rc} on 'q'")
+    except Exception:
+        sess.close()
+        raise
+
 elif cmd == "role-guess":
     op_file, user_name = args[0], args[1]
     try:
@@ -671,6 +801,13 @@ step_pty_block_unblock() {
   note "blocked $testnet_cidr via x, verified in rules, unblocked via x, confirmed gone"
 }
 
+step_pty_trace() {
+  trace_rc=0
+  trace_out=$(pyrun pty-trace "$BIN" "$trace_addr" 2>&1) || trace_rc=$?
+  printf '%s\n' "$trace_out" | sed 's/^/        /'
+  return "$trace_rc"
+}
+
 step_pty_trial() {
   trial_started=1
   pyrun pty-trial "$BIN" || return 1
@@ -708,6 +845,16 @@ trap on_signal INT TERM
 printf '== tui-check against %s as %s\n' "$api" "$me"
 must "build snitch binary from tree" step_build
 must "daemon answers on $api in monitor mode" step_daemon_probe
+if [ -n "$trace_addr" ]; then
+  if [ "$is_fake" -eq 1 ]; then
+    skip "trace screen for $trace_addr" "fakedaemon/non-root socket has no kernel trace; requires real snitchd"
+  else
+    step "trace: the row of $trace_addr (short-lived clients, exited) has a trace of 3+ levels in the API and in its detail pane; no row titled unknown" step_pty_trace
+  fi
+  printf '== summary: %d passed, %d skipped, %d failed\n' "$passed" "$skipped" "$failed"
+  [ "$failed" -eq 0 ]
+  exit
+fi
 step "snitch status prints valid JSON" step_status_json
 step "overview PTY: start, egress graph (e), non-dumpable, runtime dir clean, quit (q)" step_pty_smoke
 step "PTY hook inactive: NO KERNEL HOOK tag and pending bottom warning, quit (q)" step_pty_hook_inactive

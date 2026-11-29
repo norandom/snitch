@@ -3,29 +3,39 @@
 # pipeline cannot: they load BPF programs into this host's kernel). Run from your own user with
 # sudo; paste the output where it is needed.
 #
-# usage: sudo scripts/root-checks.sh [--at <rev>] [repo-dir]
-#   --at <rev>  test exactly that commit: a temporary detached worktree, removed afterwards
-#   repo-dir    the checkout to test (default: the one this script lives in)
+# usage: sudo scripts/root-checks.sh [--at <rev>] [--previous <rev|binary>] [repo-dir]
+#   --at <rev>        test exactly that commit: a temporary detached worktree, removed afterwards
+#   --previous <x>    the previous release for the event-loss comparison: a snitchd binary, or
+#                     a revision built in a temporary worktree (default: the latest tag before
+#                     the commit under test)
+#   repo-dir          the checkout to test (default: the one this script lives in)
 #
 # What it does, and nothing else:
 #   1. builds the daemon as you (not root), from the tree under test
 #   2. DNS tap root tests: scripts/dns-progtest.sh (cgroup_skb programs; any kernel with BTF),
 #      including the hostile-input corpus (TestDNSProgCorpus)
-#   3. only where `bpf` is in the active LSM list (the dev VM): a bounded MONITOR-mode run of
-#      the built daemon for 75 s on a private socket, with scripts/api-check.sh against it as
-#      you, then scripts/owners-check.sh (desktop-split 5.4): the owners iterator's first load,
-#      and a loopback listener and a connection older than the daemon, both named with their
-#      origin over the API. A failed owners setup fails that step; the monitor run goes on.
-#      Never enforce mode. If snitchd.service is active it is stopped for the run (that
+#   3. only where `bpf` is in the active LSM list (the dev VM): first a bounded MONITOR-mode
+#      run of the previous release under the client load (desktop-split 3.4: short-lived
+#      python3 clients, each a UDP connect to a TEST-NET address and an exit; a UDP connect
+#      sends no packet), its lost-event counter printed. Then a bounded MONITOR-mode run of the
+#      built daemon for 120 s on a private socket, with scripts/api-check.sh against it as
+#      you, the same client load (its lost-event counter printed and compared: the rate must
+#      not be above the previous release's), scripts/tui-check.sh --trace (no row titled
+#      unknown, a trace of at least three levels for the exited clients' row, in the API and on the
+#      screen), then scripts/owners-check.sh (desktop-split 5.4): the owners iterator's first
+#      load, and a loopback listener and a connection older than the daemon, both named with
+#      their origin over the API. A failed owners setup fails that step; the monitor run goes
+#      on. Never enforce mode. If snitchd.service is active it is stopped for the runs (that
 #      only detaches the programs: everything is allowed meanwhile) and started again after.
 #      The kill switch value found at the start is restored on exit.
 # exit 0 every step that ran passed, 1 a step failed, 2 usage or not run through sudo
 set -u
-at="" repo=""
+at="" repo="" previous=""
 while [ $# -gt 0 ]; do
   case $1 in
     --at) [ $# -ge 2 ] || { echo "--at needs a revision"; exit 2; }; at=$2; shift ;;
-    -h|--help) sed -n '6,8p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+    --previous) [ $# -ge 2 ] || { echo "--previous needs a revision or a snitchd binary"; exit 2; }; previous=$2; shift ;;
+    -h|--help) sed -n '6,11p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
     -*) echo "unknown option $1"; exit 2 ;;
     *) repo=$1 ;;
   esac
@@ -73,7 +83,7 @@ if ! grep -qw bpf /sys/kernel/security/lsm; then
   echo "== done rc=$rc"; exit $rc
 fi
 
-echo "== 3 bounded monitor run + API check + owners check"
+echo "== 3 bounded monitor runs: previous release under load; this build + API, load, trace, owners checks"
 kill_map=/sys/fs/bpf/snitch/kill
 kill_before=""
 [ -e "$kill_map" ] && kill_before=$(bpftool -j map lookup pinned "$kill_map" key 0 0 0 0 2>/dev/null)
@@ -83,9 +93,18 @@ if systemctl is-active -q snitchd.service; then was_active=yes; fi
 # helper does; nothing of it is written by root.
 owners="$repo/scripts/owners-check.sh"
 odir=""
+# The client load (desktop-split 3.4): the same for both releases. Each client is python3 in an
+# inner shell that does not exec it (the ": " after it), so above python3 the trace holds at
+# least the inner shell, xargs and the sudo that started xargs. A UDP connect to a TEST-NET address
+# sends no packet; the connect hook decides it as any other connect (monitor: allowed).
+load_n=200 load_par=4 load_addr=192.0.2.99
+clientdir="" prevbin="" prevtmp="" pwt="" ppid_d=""
+psock=$sockdir/prev.sock
+pstatus=/tmp/snitchd-ch-prev.status
 # shellcheck disable=SC2329  # invoked through the trap
 restore() {
   [ -n "${dpid:-}" ] && kill "$dpid" 2>/dev/null
+  [ -n "$ppid_d" ] && kill "$ppid_d" 2>/dev/null
   [ -n "$odir" ] && [ -d "$odir" ] && sudo -u "$user" -H "$owners" stop -d "$odir"
   case "$kill_before" in
     *'"value":["0x01"'*|*'"value":[1,'*) bpftool map update pinned "$kill_map" key 0 0 0 0 value 1 0 0 0 ;;
@@ -93,10 +112,100 @@ restore() {
   esac
   [ "$was_active" = yes ] && systemctl start snitchd.service
   rm -rf "$sockdir"
-  rm -f "$bin"
+  rm -f "$bin" "$pstatus"
+  [ -n "$prevtmp" ] && rm -f "$prevtmp"
+  [ -n "$clientdir" ] && rm -rf "$clientdir"
+  [ -n "$pwt" ] && [ -d "$pwt" ] && sudo -u "$user" git -C "$repo" worktree remove --force "$pwt"
   [ -n "${wt:-}" ] && sudo -u "$user" git -C "$repo_main" worktree remove --force "$wt"
 }
 trap restore EXIT INT TERM
+
+# counters <socket>: "<decisions> <event_lost> <version>" from the daemon's status, read as you;
+# -1 for a counter the daemon does not serve. Exit 1 without a reply.
+counters() {
+  sudo -u "$user" python3 -I -c '
+import json, socket, sys
+s = socket.socket(socket.AF_UNIX)
+s.settimeout(5)
+s.connect(sys.argv[1])
+s.sendall(b"{\"type\":\"status\",\"id\":1}\n")
+buf = b""
+while b"\n" not in buf:
+    chunk = s.recv(65536)
+    if not chunk:
+        break
+    buf += chunk
+st = json.loads(buf.split(b"\n", 1)[0]).get("status") or {}
+c = ((st.get("counters") or {}).get("egress") or {}).get("counters") or {}
+print(c.get("decisions", -1), c.get("event_lost", -1), st.get("version") or "-")' "$1" 2>/dev/null
+}
+
+# load <label> <socket>: the client load against the daemon on socket; prints one LOAD line and
+# sets load_dec and load_lost (the decisions and lost events counted during the load; -1 when
+# the daemon serves no such counter). Every client has exited when the load returns: xargs
+# waits for each.
+load() {
+  load_dec=-1 load_lost=-1
+  before=$(counters "$2") || { echo "LOAD $1: no status reply on $2"; return 1; }
+  # shellcheck disable=SC2086  # three words, split on purpose
+  set -- "$1" "$2" $before
+  t0=$(date +%s%N)
+  seq "$load_n" | sudo -u "$user" -H xargs -P "$load_par" -n 1 sh "$clientdir/client.sh" "$load_addr"
+  ms=$(( ($(date +%s%N) - t0) / 1000000 ))
+  sleep 1   # the counters are the kernel's: in when the connects returned; one second of slack
+  after=$(counters "$2") || { echo "LOAD $1: no status reply on $2 after the load"; return 1; }
+  # shellcheck disable=SC2086  # three words, split on purpose
+  set -- "$1" "$2" "$3" "$4" "$5" $after
+  if [ "$3" -ge 0 ] && [ "$6" -ge 0 ]; then load_dec=$(($6 - $3)); fi
+  if [ "$4" -ge 0 ] && [ "$7" -ge 0 ]; then load_lost=$(($7 - $4)); fi
+  d="+$load_dec ($3 -> $6)" l="+$load_lost ($4 -> $7)"
+  [ "$load_dec" -ge 0 ] || d="not served"
+  [ "$load_lost" -ge 0 ] || l="not served"
+  echo "LOAD $1 (snitchd $5): $load_n short-lived clients ($load_par at a time) to $load_addr:9 udp in $ms ms, all exited; decisions $d, event_lost $l"
+}
+
+# The client script, written as you into a directory of yours.
+clientdir=$(sudo -u "$user" mktemp -d /tmp/snitch-clients.XXXXXX) || { echo "RESULT event-loss FAIL: no client directory"; rc=1; }
+# shellcheck disable=SC2016  # the client script's own words, expanded when it runs
+[ -n "$clientdir" ] && printf '%s\n' \
+  '# one short-lived client of root-checks.sh (desktop-split 3.4): python3 in an inner shell,' \
+  '# a UDP connect to $1 port 9 (no packet is sent), then the exit' \
+  'sh -c '"'"'python3 -I -c "import socket, sys; socket.socket(socket.AF_INET, socket.SOCK_DGRAM).connect((sys.argv[1], 9))" "$1" 2>/dev/null; :'"'"' sh "$1"' \
+  | sudo -u "$user" sh -c 'cat >"$1"' sh "$clientdir/client.sh"
+
+[ "$was_active" = yes ] && { echo "stopping snitchd.service for the runs"; systemctl stop snitchd.service; }
+
+# The previous release: a binary as given, else a revision built as you in a worktree.
+prev_dec=-1 prev_lost=-1
+if [ -n "$previous" ] && [ -f "$previous" ] && [ -x "$previous" ]; then
+  prevbin=$previous
+else
+  prev_rev=${previous:-$(sudo -u "$user" git -C "$repo" describe --tags --abbrev=0 HEAD^ 2>/dev/null)}
+  if [ -n "$prev_rev" ] && pwt=$(sudo -u "$user" mktemp -d /tmp/root-checks-prev.XXXXXX) &&
+    sudo -u "$user" git -C "$repo" worktree add -q --detach "$pwt" "$prev_rev" &&
+    prevtmp=$(sudo -u "$user" mktemp /tmp/snitchd-prev.XXXXXX) &&
+    sudo -u "$user" -H sh -c "cd '$pwt' && go build -o '$prevtmp' ./cmd/snitchd"; then
+    prevbin=$prevtmp
+  else
+    echo "previous release: no build of '${prev_rev:-no tag before HEAD}'"
+  fi
+  [ -n "$pwt" ] && [ -d "$pwt" ] && sudo -u "$user" git -C "$repo" worktree remove --force "$pwt"
+  pwt=""
+fi
+if [ -n "$prevbin" ] && [ -n "$clientdir" ]; then
+  echo "== 3a previous release $("$prevbin" -version 2>/dev/null || echo "$prevbin"): bounded monitor run under the client load"
+  "$prevbin" -mode monitor -duration 40s -api "$psock" -status "$pstatus" &
+  ppid_d=$!
+  i=0; while [ ! -S "$psock" ] && [ $i -lt 50 ]; do sleep 0.2; i=$((i+1)); done
+  if [ -S "$psock" ]; then
+    load previous "$psock" && prev_dec=$load_dec prev_lost=$load_lost
+  else
+    echo "LOAD previous: no API socket"
+  fi
+  kill "$ppid_d" 2>/dev/null; wait "$ppid_d"; echo "previous release run ended (exit $?)"; ppid_d=""
+  rm -f "$psock"
+fi
+
 # Before the daemon starts, the helper opens its listener and a connection the daemon will
 # never see connect. A failed setup fails the owners step (rc 1) and the monitor run goes on.
 owners_on=no
@@ -105,13 +214,29 @@ if odir=$(sudo -u "$user" mktemp -d /tmp/snitch-owners.XXXXXX) && [ -n "$odir" ]
 else
   echo "RESULT owners-check FAIL: setup failed (the monitor run goes on without the owners step)"; rc=1
 fi
-[ "$was_active" = yes ] && { echo "stopping snitchd.service for the run"; systemctl stop snitchd.service; }
-"$bin" -mode monitor -duration 75s -api "$sock" -status "$status_file" &
+"$bin" -mode monitor -duration 120s -api "$sock" -status "$status_file" &
 dpid=$!
 i=0; while [ ! -S "$sock" ] && [ $i -lt 50 ]; do sleep 0.2; i=$((i+1)); done
 [ -S "$sock" ] || { echo "RESULT monitor-run FAIL: no API socket"; exit 1; }
 echo "RESULT monitor-run started (pid $dpid)"
 if sudo -u "$user" -H "$repo/scripts/api-check.sh" -s "$sock"; then echo "RESULT api-check PASS"; else echo "RESULT api-check FAIL"; rc=1; fi
+# The client load on this build, then the screen over its rows (desktop-split 3.4).
+this_dec=-1 this_lost=-1
+if [ -n "$clientdir" ]; then
+  load this "$sock" && this_dec=$load_dec this_lost=$load_lost
+  if sudo -u "$user" -H "$repo/scripts/tui-check.sh" -api "$sock" --trace "$load_addr"; then echo "RESULT trace-check PASS"; else echo "RESULT trace-check FAIL"; rc=1; fi
+fi
+# The lost-event rate under the same load: this build's must not be above the previous
+# release's (lost / decisions, compared by cross-multiplication).
+if [ "$prev_dec" -gt 0 ] && [ "$prev_lost" -ge 0 ] && [ "$this_dec" -gt 0 ] && [ "$this_lost" -ge 0 ]; then
+  if [ $((this_lost * prev_dec)) -le $((prev_lost * this_dec)) ]; then
+    echo "RESULT event-loss PASS: this build lost $this_lost of $this_dec events, the previous release $prev_lost of $prev_dec"
+  else
+    echo "RESULT event-loss FAIL: this build lost $this_lost of $this_dec events, above the previous release's $prev_lost of $prev_dec"; rc=1
+  fi
+else
+  echo "RESULT event-loss FAIL: no comparison (previous: decisions $prev_dec, event_lost $prev_lost; this build: decisions $this_dec, event_lost $this_lost; -1 = not measured)"; rc=1
+fi
 if [ "$owners_on" = yes ]; then
   if sudo -u "$user" -H "$owners" assert -d "$odir" -s "$sock"; then echo "RESULT owners-check PASS"; else echo "RESULT owners-check FAIL"; rc=1; fi
 fi
