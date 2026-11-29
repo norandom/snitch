@@ -120,14 +120,22 @@ func noteBack() Note {
 // noteQuestion is the question about one connection (5.1, 5.2, 5.3, 5.6): who, where, how, what
 // happened, the counts when not zero, and the actions for a writer whose notification service
 // shows buttons (6.1). The program is named by the one naming rule the terminal UI shares
-// (questionNames and ask.Label), so the daemon's wire name "unknown" is never shown. A reader's
-// note says only the operator can decide (6.9), an unanswerable one that the program cannot be
-// identified (6.5); neither has actions. There is never a "default" action, so a click on the
-// body answers nothing (6.10). The note expires after 60 s, the same time after which the tray
-// itself closes it as unanswered (5.7, task 3.4); a blocked connection is urgent.
+// (questionNames and ask.Label), so the daemon's wire name "unknown" is never shown; when the
+// event carries a process trace, a Started by line follows the program's lines, rendered as
+// the UI's detail pane renders it before fitting it to the terminal (ask.Trace, desktop-split
+// 6.4). Every line of the body (bodyOf) and the summary pass through clean.Text, which
+// replaces control characters, bidi controls, invisible formatters and invalid UTF-8. A
+// reader's note says only the operator can decide (6.9), an unanswerable one that the program
+// cannot be identified (6.5); neither has actions. There is never a "default" action, so a
+// click on the body answers nothing (6.10). The note expires after 60 s, the same time
+// after which the tray itself closes it as unanswered (5.7, task 3.4); a blocked connection is
+// urgent.
 func noteQuestion(q ask.Question, waiting, dropped int, act, writer bool) Note {
 	e := q.Event
 	lines := questionNames(e)
+	if trace := ask.Trace(e.Trace, e.TraceCut); trace != "" {
+		lines = append(lines, "Started by: "+trace)
+	}
 	if e.Name != "" {
 		lines = append(lines, "Name: "+e.Name)
 	}
@@ -140,7 +148,7 @@ func noteQuestion(q ask.Question, waiting, dropped int, act, writer bool) Note {
 	if waiting > 0 || dropped > 0 {
 		lines = append(lines, fmt.Sprintf("%d more waiting, %d dropped.", waiting, dropped))
 	}
-	n := Note{Summary: "snitch: " + ask.Label(e.Program, e.Path, e.Comm) + " wants " + q.Key.Dest,
+	n := Note{Summary: string(clean.Text("snitch: " + ask.Label(e.Program, e.Path, e.Comm) + " wants " + q.Key.Dest)),
 		Timeout: questionTime, Urgent: q.Blocked}
 	switch {
 	case !ask.Answerable(q):
@@ -150,8 +158,19 @@ func noteQuestion(q ask.Question, waiting, dropped int, act, writer bool) Note {
 	case act:
 		n.Actions = []Action{{Key: "allow", Label: "Allow"}, {Key: "block", Label: "Block"}}
 	}
-	n.Body = strings.Join(lines, "\n")
+	n.Body = bodyOf(lines)
 	return n
+}
+
+// bodyOf joins a question's lines into its body, each line cleaned (clean.Text): a program's
+// path, a step of its trace, a name or a process name comes from the wire, and a line break, a
+// bidi control or another character clean.Text replaces must not reshape the question.
+func bodyOf(lines []string) string {
+	out := make([]string, len(lines))
+	for i, l := range lines {
+		out[i] = string(clean.Text(l))
+	}
+	return strings.Join(out, "\n")
 }
 
 // questionNames are the lines that name the question's program, by the one naming rule the

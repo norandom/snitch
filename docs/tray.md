@@ -70,7 +70,14 @@ for the running tray; while paused the tray asks nothing, keeps nothing waiting)
 When a connection that no rule covers is blocked (enforce) or allowed
 because the daemon monitors, a notification asks: the program, its executable path, the
 destination name when the daemon knows one, the address, the port, the protocol — and
-whether it was blocked or allowed, not yet decided on. Nothing is asked for a connection a
+whether it was blocked or allowed, not yet decided on. When the daemon could follow the
+processes that started the connection, a `Started by:` line names them after the program's
+lines, nearest first — each by its configured name, else by its executable's path, else by
+`pid N` when nobody could name it (`Started by: npm › /usr/bin/bash › /usr/bin/konsole`) — and
+a chain the kernel stopped at its fixed depth ends in `… cut`. The overview's detail pane renders
+a trace the same way on its `trace` line, from the row's most recent entry rather than from the
+event, and shortens it to the terminal's width when the line is too long; the note does not
+shorten it ([docs/tui.md](tui.md)). Nothing is asked for a connection a
 rule decided, the local network, one allowed by the kill switch or a stale heartbeat, or
 anything that connected before the tray started; `-ask enforce` leaves only the denied ones
 in. One question is open at a time, up to 32 wait (the 33rd drops the oldest; the open one

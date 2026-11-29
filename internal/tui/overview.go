@@ -165,7 +165,7 @@ func overviewDetail(m Model, now time.Time) []Line {
 	}
 	remote, traffic := detailConnLines(m, row, now)
 	return append([]Line{{{Text: clean.Join(clean.Const(" path      "), rowDetailPath(m.rows, row)), Style: Plain}},
-		progLine, d.originOr(remote), traffic, {{Text: clean.Join(clean.Const(" mode      "), modeTxt), Style: Plain}}}, detailRulesLines(m, row)...)
+		progLine, d.originOr(remote), traffic}, paneTail(m, row, modeTxt)...)
 }
 
 func detailConnLines(m Model, row table.Row, now time.Time) (Line, Line) {

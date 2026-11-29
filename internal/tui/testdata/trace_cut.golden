@@ -1,0 +1,24 @@
+ snitch | last 1h | 2 programs | sort: activity 10s | mode: monitor | /run/snitch/snitch.sock
+      connection                       last    sent    ok/denied  verdict
+ [ ]  v /usr/bin/curl                   now      0B          0/4  deny-default
+ [ ]  │ v IP Addresses                  now      0B          0/4  deny-default
+ [ ]  │ │   203.0.113.7:443 tcp         now      0B          0/4  deny-default
+ [ ]  > sshd                             1m    300B          2/0  allow-rule
+
+
+────────────────────────────────────────────────────────────────────────────────
+ path      /usr/bin/curl › IP Addresses › 203.0.113.7:443 tcp
+ program   curl  /usr/bin/curl  [undeclared]
+ remote    -  addr 203.0.113.7  port 443  tcp
+ traffic   sent 0B  rate 0B/s  last allowed -  last denied now
+ mode      monitor
+ rule      (none)
+ trace     /usr/bin/make › /bin/sh › /usr/bin/python3 › /bin/sh › … cut
+────────────────────────────────────────────────────────────────────────────────
+
+
+
+
+
+
+ ↑↓:move →:open ←:close x:block t:win s/S:sort /:search e:graph T/K/E/U q:quit
