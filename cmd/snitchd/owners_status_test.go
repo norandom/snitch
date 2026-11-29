@@ -4,9 +4,11 @@ import (
 	"context"
 	"errors"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -203,8 +205,7 @@ func endServerJobs(t *testing.T, base int, lists ...[]jobs.Job) {
 	}
 }
 
-// The job's period is the rate: on the real clock a parked cookie is not looked at before
-// lookupEvery has passed.
+// The job's period is the rate: on the real clock, nothing is looked up before lookupEvery has passed.
 func TestOwnerLookupJobWaitsItsPeriod(t *testing.T) {
 	r := newOwnersRig(t)
 	r.o.now = time.Now
@@ -219,8 +220,11 @@ func TestOwnerLookupJobWaitsItsPeriod(t *testing.T) {
 	}
 }
 
-// Design "Contracts": the ticks take the table's lock like every other writer while the status
-// reads the counts (run under -race): nothing is parked or bound twice, and the readers agree.
+// Design "Contracts": the ticks take the table's lock like every other writer while the status reads
+// the counts (run under -race): nothing is parked or bound twice, and no read races a write. The ticker
+// runs a fixed number of ticks (two with work, the rest idle), each behind a handshake that every reader
+// has read since the previous tick, then yields once more, so at one processor too each reader reads
+// before the tick's first write, unordered with it. Nothing waits on time; only a stall reaches the guard.
 func TestOwnerLookupTicksWhileTheStatusReadsIt(t *testing.T) {
 	r := newOwnersRig(t)
 	r.yield(snitchbpf.OwnersOwner{Cookie: 5, ExeIno: 7, ExeDev: 1, Pid: 1}, snitchbpf.OwnersOwner{Cookie: 6, ExeIno: 8, ExeDev: 1, Pid: 2})
@@ -228,36 +232,53 @@ func TestOwnerLookupTicksWhileTheStatusReadsIt(t *testing.T) {
 	for c := uint64(5); c <= 104; c++ {
 		r.table.AddBytes(c, 1, r.clock)
 	}
-	done := make(chan struct{})
-	var wg sync.WaitGroup
-	wg.Go(spinUntil(done, func() { // the one goroutine that ticks; the clock is its own
-		r.clock = r.clock.Add(lookupEvery)
-		if err := r.o.tick(context.Background()); err != nil {
-			t.Errorf("tick: %v", err)
+	const ticks, stallAfter = 8, 30 * time.Second
+	var reads [3]atomic.Int64 // each reader's count of reads: the ticker's handshake
+	done, finished := make(chan struct{}), make(chan struct{})
+	go func() { // the one goroutine that ticks; the clock is its own
+		defer close(finished)
+		for i := int64(1); i <= ticks; i++ {
+			for min(reads[0].Load(), reads[1].Load(), reads[2].Load()) < i {
+				runtime.Gosched() // the readers get the processor, one or many
+			}
+			runtime.Gosched() // past the handshake: each reader reads once before this tick's first write
+			r.clock = r.clock.Add(lookupEvery)
+			if err := r.o.tick(context.Background()); err != nil {
+				t.Errorf("tick: %v", err)
+			}
 		}
-	}))
-	for range 3 {
-		wg.Go(spinUntil(done, func() { _, _ = r.o.counters(), r.o.line() }))
+	}()
+	var readers sync.WaitGroup
+	for i := range reads {
+		readers.Go(statusReader(r, &reads[i], done))
 	}
-	time.Sleep(20 * time.Millisecond)
+	select {
+	case <-finished:
+	case <-time.After(stallAfter):
+		t.Errorf("the ticker is still inside its %d ticks after %v (runs %d, bound %d): a tick that never completes while the status reads",
+			ticks, stallAfter, r.o.runs.Load(), r.o.bound.Load())
+	}
 	close(done)
-	wg.Wait()
+	readers.Wait()
 	r.parked(0)
 	if o := r.o; o.bound.Load() != 2 || o.miss.Load() != 98 {
 		t.Fatalf("bound %d miss %d, want 2 and 98", o.bound.Load(), o.miss.Load())
 	}
 }
 
-// spinUntil runs step in a tight loop until done closes.
-func spinUntil(done <-chan struct{}, step func()) func() {
+// statusReader is one reader of the status while the ticks run, as the status reply reads it: each read
+// counts for the ticker's handshake and yields (one processor interleaves it too); done ends it.
+func statusReader(r *ownersRig, reads *atomic.Int64, done <-chan struct{}) func() {
 	return func() {
 		for {
 			select {
 			case <-done:
 				return
 			default:
-				step()
 			}
+			_, _ = r.o.counters(), r.o.line()
+			reads.Add(1)
+			runtime.Gosched()
 		}
 	}
 }
