@@ -151,7 +151,7 @@ Rules for this spec:
     record is green, and `go test ./cmd/snitchd ./internal/bpf` is green with nine counters
   - _Boundary: bpf/owners.bpf.c, bpf/snitch.bpf.c (counter enum only), bpf/contract.h, .dagger/linters.go (cppcheck list), internal/bpf/gen.go, internal/bpf (generated), internal/bpf/abi_test.go, cmd/snitchd/counters.go (name table, positional split), .github/workflows/codeql.yml (the traced observation compile names every BPF program), docs/ci-debs.md and docs/c-hardening.md (the counts and the "both programs" wording this task changes)_
   - _Requirements: 5.4_
-- [ ] 2.2 The table binds owners and stops saying unknown
+- [x] 2.2 The table binds owners and stops saying unknown
   - Parked bytes can be bound to an owner after the fact, with an origin of `inbound` or
     `earlier`, served as an optional fact; bytes never bound stay in the entry they go to
     today (wire program `unknown`, no path, no address), now marked with the origin
@@ -719,3 +719,11 @@ Rules for this spec:
   on every commit from the private clone; implementers run golangci-lint from the pinned
   image before reporting. It caught an errcheck finding task 1.6 had shipped (fixed in
   8b3e002).
+- 2.2: closed after two review rounds (round 1: `BindOwner` accepted an empty program name,
+  which would have put `"program":""` on the wire; and nothing pinned that late-bound bytes
+  keep their time) and with the pipeline's lint set green on 0f48503. Design on record: the
+  origin is part of the row's key, so a program's inbound and earlier bytes are two rows
+  without destination, apart from its event-made rows (parked bytes carry no destination);
+  a client written before the fact shows one of the two. `BindOwner` refuses an empty program
+  and `unknown` without a path. Until 2.3 calls `LookupPass`, nothing books a never-bound
+  cookie: 2.3 must run the pass whenever cookies are parked (its Done-when says so).
