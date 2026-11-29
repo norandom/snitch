@@ -221,8 +221,8 @@ Rules for this spec:
 - [ ] 2.6 (P) The tray shows paths and the unidentified row
   - The tray's menu and questions name programs the same way
   - Done when: `go test ./internal/tray` is green with a path-named and an unidentified entry
-  - _Boundary: internal/tray_
-  - _Depends: 2.2_
+  - _Boundary: internal/tray, internal/ask/label.go (the one naming rule, beside the label's constant; `table.Label` delegates to it), internal/table/origin.go (the delegation), their tests_
+  - _Depends: 2.2, 2.5_
   - _Requirements: 5.2_
 - [ ] 2.7 The owners root check on the dev VM, run by the operator
   - `scripts/root-checks.sh` gains a monitor-mode step: a listener answering a client and a
