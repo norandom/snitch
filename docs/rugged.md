@@ -54,7 +54,10 @@ main. The script, and nothing else:
 3. only where `bpf` is in the active LSM list (a dev VM, not a workstation): a bounded
    75 s monitor-mode run of the built daemon on a private socket under `/run/snitch-check`,
    with `scripts/api-check.sh` run against it as your user, including the `counters`
-   assertion (both sections available, every contract counter zero).
+   assertion (both sections available, every contract counter zero), and then
+   `scripts/owners-check.sh` (desktop-split 5.4): the socket-owner iterator's first load, and
+   a loopback listener's accepted socket and a connection older than the daemon, both named
+   with their origin over the API.
 
 It never enters enforce mode. If `snitchd.service` is active it is stopped for the run and
 started again afterwards; the kill switch value found at the start is restored on exit.

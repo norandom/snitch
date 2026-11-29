@@ -1,0 +1,38 @@
+{
+ "type": "reply",
+ "id": 1,
+ "ok": true,
+ "status": {
+  "running": true,
+  "pid": 5678,
+  "version": "0.0.0-owners",
+  "mode": "monitor",
+  "counting": true,
+  "counters": {
+   "egress": {
+    "available": true,
+    "counters": {
+     "addr_unreadable": 0,
+     "decisions": 21,
+     "event_lost": 0,
+     "no_exe": 1,
+     "owner_miss": 2
+    },
+    "contracts": {
+     "control_slot": 0,
+     "kill_slot": 0,
+     "mode": 0,
+     "rule_verdict": 0
+    }
+   },
+   "dns": {
+    "available": false,
+    "reason": "flag"
+   },
+   "owners": {
+    "available": false,
+    "reason": "load program: operation not permitted"
+   }
+  }
+ }
+}

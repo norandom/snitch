@@ -71,7 +71,9 @@ Before tagging, run the two-door suite ([rugged.md](rugged.md)):
 `dagger call rugged --fuzz-duration 30s` (every lint check incl. the bindings check, then a
 fuzz run of every target), then `sudo scripts/root-checks.sh --at <commit>` on a host with
 the `bpf` LSM, which loads the kernel programs and runs the hostile-input corpus and a
-bounded monitor run. A tag `vX.Y.Z` runs the lint checks (`.github/workflows/lint.yml`, the
+bounded monitor run with the api and owners checks (the owners check: the socket-owner
+iterator's first load and the two origin rows, monitor mode only). A tag `vX.Y.Z` runs the
+lint checks (`.github/workflows/lint.yml`, the
 same jobs as on every push) and then the release lanes (`.github/workflows/release.yml`): the
 static amd64 builds (position-independent, `-buildmode=pie`) with the tag linked in, plus the
 package lane (`dagger call deb-release`), which builds every package of the table in

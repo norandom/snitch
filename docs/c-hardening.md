@@ -352,7 +352,10 @@ calls it.
 host's kernel. `--at <rev>` tests exactly that commit in a temporary detached worktree, removed
 afterwards. It builds the daemon as you, runs `scripts/dns-progtest.sh` (the corpus included),
 and, only where `bpf` is in the active LSM list (the dev VM), a bounded monitor-mode run of
-the built daemon for 75 s on a private socket with `scripts/api-check.sh` against it. It never
+the built daemon for 75 s on a private socket with `scripts/api-check.sh` against it. On the
+dev VM, `scripts/owners-check.sh` follows (desktop-split 5.4): the socket-owner iterator's
+first load, and a loopback listener's accepted socket and a connection older than the daemon,
+both named with their origin over the API, in the same monitor mode. It never
 enters enforce mode (Req 9.3); if `snitchd.service` is active it is stopped for the run (the
 programs detach, everything is allowed) and started again, and the kill switch value is
 restored on exit. On a workstation without an active BPF LSM it runs the DNS tests only.

@@ -1,0 +1,57 @@
+{
+ "type": "reply",
+ "id": 2,
+ "ok": true,
+ "window": "15m",
+ "entries": [
+  {
+   "program": "curl",
+   "path": "",
+   "addr": "9.9.9.9",
+   "port": 443,
+   "protocol": "tcp",
+   "allowCount": 3,
+   "denyCount": 0,
+   "firstSeen": "2026-11-29T10:00:04Z",
+   "lastSeen": "2026-11-29T10:01:02Z",
+   "lastAllowed": "",
+   "lastBlocked": "",
+   "bytesSent": 184320,
+   "rate": 0,
+   "verdict": "allow-monitor"
+  },
+  {
+   "program": "unknown",
+   "path": "/usr/bin/dig",
+   "addr": "2620:fe::fe",
+   "port": 53,
+   "protocol": "udp",
+   "allowCount": 0,
+   "denyCount": 0,
+   "firstSeen": "2026-11-29T10:00:04Z",
+   "lastSeen": "2026-11-29T10:01:02Z",
+   "lastAllowed": "",
+   "lastBlocked": "",
+   "bytesSent": 120,
+   "rate": 0,
+   "verdict": "allow-monitor",
+   "comm": "dig"
+  },
+  {
+   "program": "unknown",
+   "path": "",
+   "addr": "",
+   "port": 0,
+   "protocol": "",
+   "allowCount": 0,
+   "denyCount": 0,
+   "firstSeen": "2026-11-29T10:00:04Z",
+   "lastSeen": "2026-11-29T10:01:02Z",
+   "lastAllowed": "",
+   "lastBlocked": "",
+   "bytesSent": 9216,
+   "rate": 0,
+   "verdict": ""
+  }
+ ]
+}

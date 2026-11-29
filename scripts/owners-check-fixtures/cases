@@ -1,0 +1,27 @@
+# The replay cases of scripts/owners-check.sh selftest: the two saved API replies of a case and
+# the verdict its checks must give (pass: exit 0; fail: exit 1 or more, one per failed check),
+# then the two executables the checks expect the origin rows to name (what setup records for
+# the listener and the earlier client). Every pair of replies is one the daemon can give on the
+# dev VM's monitor run; the last two columns are the paths of the host the fixtures were
+# written for and need not exist. Each failing case breaks one check, or the shape of one
+# reply (a reply the daemon must never give, kept so the checks name it instead of crashing).
+#
+# name                   verdict  status                   snapshot                         listener              earlier
+ok                       pass     status-ok.json           snapshot-ok.json                /usr/bin/python3.14   /usr/bin/bash
+old-daemon               fail     status-old.json          snapshot-old.json               /usr/bin/python3.14   /usr/bin/bash
+iterator-unavailable     fail     status-unavailable.json  snapshot-no-origins.json      /usr/bin/python3.14   /usr/bin/bash
+no-lookup-ran            fail     status-runs-zero.json    snapshot-no-origins.json      /usr/bin/python3.14   /usr/bin/bash
+no-inbound-row           fail     status-ok.json           snapshot-no-inbound.json        /usr/bin/python3.14   /usr/bin/bash
+earlier-other-path       fail     status-ok.json           snapshot-earlier-other.json     /usr/bin/python3.14   /usr/bin/bash
+inbound-zero-bytes       fail     status-ok.json           snapshot-zero-bytes.json       /usr/bin/python3.14   /usr/bin/bash
+inbound-short-of-answer  fail     status-ok.json           snapshot-acks-only.json        /usr/bin/python3.14   /usr/bin/bash
+row-with-destination     fail     status-ok.json           snapshot-destination.json       /usr/bin/python3.14   /usr/bin/bash
+configured-without-path  fail     status-ok.json           snapshot-configured-no-path.json /usr/bin/python3.14   /usr/bin/bash
+owner-row-without-path   fail     status-ok.json           snapshot-owner-row-without-path.json /usr/bin/python3.14 /usr/bin/bash
+owner-row-with-path      pass     status-ok.json           snapshot-owner-row-with-path.json /usr/bin/python3.14   /usr/bin/bash
+owner-miss-not-a-number  fail     status-owner-miss-text.json snapshot-ok.json           /usr/bin/python3.14   /usr/bin/bash
+status-not-object        fail     status-not-object.json   snapshot-ok.json                /usr/bin/python3.14   /usr/bin/bash
+entries-not-a-list       fail     status-ok.json           snapshot-entries-object.json    /usr/bin/python3.14   /usr/bin/bash
+entry-not-an-object      fail     status-ok.json           snapshot-entry-not-object.json  /usr/bin/python3.14   /usr/bin/bash
+bytes-sent-text          fail     status-ok.json           snapshot-bytes-sent-text.json   /usr/bin/python3.14   /usr/bin/bash
+runs-text                fail     status-runs-text.json    snapshot-ok.json                /usr/bin/python3.14   /usr/bin/bash
