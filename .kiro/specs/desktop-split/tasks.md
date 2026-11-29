@@ -230,7 +230,7 @@ Rules for this spec:
     and, over the API, that both are named with their origin and no entry has an empty path
     without the `unidentified` marking
   - Done when: the operator's pasted run is recorded in the notes
-  - _Boundary: scripts/root-checks.sh_
+  - _Boundary: scripts/root-checks.sh, scripts/owners-check.sh (the step's helper) with its replay fixtures, CLAUDE.md, docs/c-hardening.md, docs/rugged.md, docs/development.md (one line each: they describe the root checks' steps)_
   - _Requirements: 5.4, 11.7_
 
 - [ ] 3. Increment 3: the process trace
