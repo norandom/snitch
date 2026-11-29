@@ -813,3 +813,4 @@ Rules for this spec:
   planted race at the same processor counts. Both the implementer and the reviewer
   disclosed a harness fault of their own on the way (arguments that never ran; a grep that
   missed a tab): count only from runs that demonstrably built and executed.
+  The pipeline's whole lint set is green on 2462ba9.
