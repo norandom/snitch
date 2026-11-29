@@ -9,10 +9,9 @@ Sections 3 and 4 below are done: the owners iterator is fixed (956a244, diagnost
 the trace walk's disassembly was reviewed with nothing to change, task 3.4's root check is
 written (c9af6fc), task 3.3 is closed (5ee2479; the round-2 decision in section 3 is
 withdrawn, see its note in `tasks.md`), and the egress graph scrolls (c373ed3, reported by
-the operator against 1.2.0). `main` is pushed. 18 of 52 sub-tasks are closed; 2.7 and 3.4
-wait for ONE operator run on the dev VM, which is also what a tag waits for: see the
-PENDING block at the top of "Release-day runbook", with the release note drafted there.
-Next after that run: increment 4.
+the operator against 1.2.0). `main` is pushed. The operator's root run at c373ed3 PASSED (2.7 and 3.4 closed
+on it; increments 1 to 3 are complete, 19 of 52 sub-tasks by the ticks in `tasks.md`; the "17 of 52" in section 2 below was one too many). The release note is drafted at
+the top of "Release-day runbook" with what was confirmed. Next: increment 4.
 
 ## 1. Where things are
 
@@ -327,30 +326,22 @@ Not in this release:
   or a reused pid can show a wrong path for a program outside the rules file until its next
   lookup. Verdicts, configured names and counters are not affected.
 
-PENDING, CONFIRM BEFORE TAGGING (not part of the note; state on 2026-11-29 at c373ed3):
-- **One root run decides the tag**: on the dev VM `cd ~/Source/snitch && git pull && sudo
-  scripts/root-checks.sh --at c373ed3` (or the commit to tag, if later). It is the FIRST load
-  of the fixed owners iterator (956a244) and of the trace walk (3.1, in the main program
-  `bpf/snitch.bpf.c`); neither has been accepted by a kernel yet, the proof so far is the
-  disassembly. A pass: `RESULT trace-check PASS`, `RESULT event-loss PASS`, `PASS  O1 owners
-  iterator loaded`, O2 to O7 PASS, an `info  L1` line, `RESULT owners-check PASS`, `RESULT
-  monitor-run exit 0`. `RESULT monitor-run FAIL: no API socket` means the main program was
-  refused (fail-open, host not watched): no tag; the whole verifier log is printed above it.
-- **If the owners step fails**: drop the note's `[inbound]`/`[earlier]` sentence and add a
-  limit (every unclaimed socket is then `unidentified`). The `info  L1` line also answers
-  whether loopback egress is counted on the VM (`bytesSent` above zero: yes), on which the
-  owners step's method rests.
-- **The trace** (3.3, committed 5ee2479): when the run passes, add to the note: "The
-  overview's detail pane shows which processes started a connection, nearest first, on a
-  `trace` line (`npm › /usr/bin/bash › /usr/bin/konsole`); the tray's question shows the
-  chain of its event on a `Started by:` line. The API's entries and events gain `trace` and
-  `traceCut`."
-- **The egress graph scrolls** (c373ed3, a defect of 1.2.0): add under the note's changes:
-  "`snitch egress`: a graph taller than the terminal no longer loses its lower programs and
-  the key line; the movement keys scroll it and a position line shows where you are." Not
-  yet tried on a real terminal: `snitch egress` at 80x24 with more than ten programs,
-  then `pgdown` and `end`.
-- Before the tag, as always: `dagger call rugged --fuzz-duration 30s`.
+CONFIRMED FOR THE TAG (2026-11-29): the operator's root run at c373ed3 on the dev VM passed
+whole (`RESULT trace-check PASS`, `event-loss PASS`, `owners-check PASS`, `monitor-run exit
+0`; recorded in `tasks.md`), so the kernel accepts the owners iterator and the trace walk,
+and the note's `[inbound]`/`[earlier]` sentence stands. Add to the note's "New for
+everyone" list when publishing:
+- **Process trace**: the overview's detail pane shows which processes started a connection,
+  nearest first, on a `trace` line (`npm › /usr/bin/bash › /usr/bin/konsole`); the tray's
+  question shows the chain of its event on a `Started by:` line. The API's entries and
+  events gain `trace` and `traceCut`.
+- **`snitch egress` scrolls**: a graph taller than the terminal no longer loses its lower
+  programs and the key line (a defect of 1.2.0); the movement keys scroll it and a position
+  line shows where you are.
+Still open before the tag: the result of `dagger call rugged` (see section 0), and a look at
+`snitch egress` on a real terminal (80x24, more than ten programs, `pgdown`, `end`). Commits
+after c373ed3 are documents only; a tag on a later commit needs no second root run unless
+code changed.
 
 Release note for the next tag (`tui` + retiring the legacy frontend):
 The Go `snitch` binary (`snitch-linux-amd64` and `/usr/bin/snitch` in the `.deb`) now provides

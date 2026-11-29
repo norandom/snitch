@@ -138,7 +138,7 @@ Rules for this spec:
   - _Depends: 1.7_
   - _Requirements: 11.5, 12.6_
 
-- [ ] 2. Increment 2: every connection names its program
+- [x] 2. Increment 2: every connection names its program
 - [x] 2.1 The socket-owner iterator and its miss counter
   - A separate read-only kernel object that walks tasks' open files and emits, for each
     socket, its cookie and its owner's process id and executable identity; record layout
@@ -224,7 +224,7 @@ Rules for this spec:
   - _Boundary: internal/tray, internal/ask/label.go (the one naming rule, beside the label's constant; `table.Label` delegates to it), internal/table/origin.go (the delegation), their tests_
   - _Depends: 2.2, 2.5_
   - _Requirements: 5.2, 5.3_
-- [ ] 2.7 The owners root check on the dev VM, run by the operator
+- [x] 2.7 The owners root check on the dev VM, run by the operator
   - `scripts/root-checks.sh` gains a monitor-mode step: a listener answering a client and a
     connection opened before the daemon started; it asserts the owners iterator is loaded
     and, over the API, that both are named with their origin and no entry has an empty path
@@ -232,9 +232,8 @@ Rules for this spec:
   - Done when: the operator's pasted run is recorded in the notes
   - _Boundary: scripts/root-checks.sh, scripts/owners-check.sh (the step's helper) with its replay fixtures, CLAUDE.md, docs/c-hardening.md, docs/rugged.md, docs/development.md (one line each: they describe the root checks' steps)_
   - _Requirements: 5.4, 11.7_
-  - _Blocked: awaiting the operator's SECOND run. The first (993cd79) found the owners iterator rejected by the verifier; fixed in 956a244 (each context field loaded once, checked, used through its local), with the whole verifier log on a load failure and the step's O1 diagnostics in 096ec6e. The commits are local (not pushed): bring them over with a bundle (`git bundle create desktop-split-2.bundle origin/main..main` on chandali; on the VM `git fetch ~/desktop-split-2.bundle main:refs/heads/desktop-split`) or a push, then on the dev VM `cd ~/Source/snitch && sudo scripts/root-checks.sh --at 096ec6e` and paste the output into the Implementation Notes. A pass: `PASS  O1 owners iterator loaded: runs N, bound M cookies`, O2 to O7 PASS, an `info  L1` line, `RESULT owners-check PASS`, `RESULT monitor-run exit 0`. At 096ec6e the main program already carries the trace walk of 3.1, so this run is also that walk's first load (a rejection there shows as `RESULT monitor-run FAIL: no API socket` with the whole verifier log above it)._
 
-- [ ] 3. Increment 3: the process trace
+- [x] 3. Increment 3: the process trace
 - [x] 3.1 The trace in the kernel event, decoded
   - The event record gains eight ancestor slots, a length and a cut flag; a bounded,
     lock-free walk fills them after the verdict is fixed and only for a reserved record; a
@@ -263,7 +262,7 @@ Rules for this spec:
   - Done when: goldens for a three-level and a cut trace are green in both packages
   - _Boundary: internal/ask/trace.go, internal/tui/trace.go, internal/tui/overview.go (one call), internal/tray/questions.go, internal/sni/notify.go, their tests, docs/tui.md and docs/tray.md (the trace line in the detail pane and in the notification), goldens_
   - _Requirements: 6.4_
-- [ ] 3.4 The root check on the dev VM, run by the operator
+- [x] 3.4 The root check on the dev VM, run by the operator
   - The root check's step of 2.7 gains a loop of short-lived clients; it asserts over
     `scripts/tui-check.sh`'s screen that no row is titled `unknown`, a trace of at least
     three levels for an exited client, and prints the lost-event counter for the same load
@@ -273,7 +272,6 @@ Rules for this spec:
   - _Boundary: scripts/root-checks.sh, scripts/tui-check.sh_
   - _Depends: 2.5_
   - _Requirements: 5.4, 5.5, 6.2, 11.7_
-  - _Blocked: awaiting the operator's run_ (written in c9af6fc; its screen step reads the detail pane's trace line of 3.3, and 3.3 is committed in 5ee2479: `sudo scripts/root-checks.sh --at c373ed3` on the dev VM after a pull, see the note; the same run is 2.7's second)
 
 - [ ] 4. Increment 4: the terminal question and the Hyprland package
 - [ ] 4.1 Configuration keys for the question
@@ -927,3 +925,37 @@ Rules for this spec:
   level(s)`, `screen: K program row(s), none titled unknown`, `screen: the row of 192.0.2.99
   shows a trace of N level(s)`), `RESULT event-loss PASS: this build lost X of D events, the
   previous release Y of E`, the owners lines of 2.7, `RESULT monitor-run exit 0`.
+- 2.7 and 3.4, THE PASSING RUN (operator, dev VM `debb`, kernel 7.2.6+deb14-amd64, lsm
+  `...,bpf,ipe,ima,evm`, 2026-11-29 12:43Z, `sudo scripts/root-checks.sh --at c373ed3`, tree
+  c373ed3 with 0 uncommitted paths; `== done rc=0`). Both tasks closed on it. It was the
+  first load of the fixed owners iterator (956a244) and of the trace walk (3.1): the kernel
+  accepted both. The lines that decide, as pasted:
+  `RESULT dns-progtest PASS` (dns_query 9420, dns_answer 62785 verified instructions);
+  `LOAD previous (snitchd dev): 200 short-lived clients (4 at a time) to 192.0.2.99:9 udp in
+  1596 ms, all exited; decisions +200 (0 -> 200), event_lost +0 (0 -> 0)`;
+  `RESULT api-check PASS` (failed steps: 0; A5 skipped, the operator writes);
+  `LOAD this (snitchd dev): 200 short-lived clients ... in 1657 ms, all exited; decisions
+  +200 (13 -> 213), event_lost +0 (0 -> 0)`;
+  `api: row python /usr/bin/python3.14 -> 192.0.2.99:9 udp: trace of 8 level(s), cut:
+  /usr/bin/dash › /usr/bin/dash › /usr/bin/xargs › /usr/bin/sudo › /usr/bin/sudo ›
+  /usr/bin/dash › /usr/bin/sudo › /usr/bin/sudo … cut`;
+  `screen: 5 program row(s), none titled unknown: /usr/bin/bash, python, hypr-rdp, go, curl`;
+  `screen: the row of 192.0.2.99 shows a trace of 8 level(s)` (the same chain);
+  `RESULT trace-check PASS`;
+  `RESULT event-loss PASS: this build lost 0 of 200 events, the previous release 0 of 200`;
+  `PASS  O1 owners iterator loaded: runs 3, bound 5 cookies`;
+  `info  L1 the second client's own row (program python, python3 -> 127.0.0.1:41799 tcp):
+  bytesSent 236 of the 20-byte line it sent: loopback egress IS counted here`;
+  `PASS  O2 the accepted socket is named, origin inbound: path /usr/bin/python3.14, program
+  python, bytesSent 5760`; `PASS  O3 the earlier socket is named, origin earlier: path
+  /usr/bin/bash, program unknown, bytesSent 3540`; O4, O5 PASS; `PASS  O6 owner_miss is
+  served: 1`; `PASS  O7 every path-less row is an unidentified row: 1 path-less row`;
+  `RESULT owners-check PASS`; status counters: egress contracts all 0, dns contracts all 0,
+  `"owners":{"available":true,"counters":{"bound":5,"runs":3}}`, hook active;
+  `RESULT monitor-run exit 0 (0 = ended on its own after -duration)`.
+  What the run settles: the OPEN question of 2.7 (loopback egress is counted on the VM, so
+  the owners step's method holds). What it does not: the load is light (200 events, none
+  lost by either build), so "not above the previous release" was met at 0 = 0 and says
+  nothing about a heavy load; and the `LOAD previous` line prints `snitchd dev`, not the tag
+  the previous build came from (a plain build has no version linked in), so the output
+  alone does not show which release was compared. Both are limits of the step, queued.
