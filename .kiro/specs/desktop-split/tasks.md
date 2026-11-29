@@ -139,7 +139,7 @@ Rules for this spec:
   - _Requirements: 11.5, 12.6_
 
 - [ ] 2. Increment 2: every connection names its program
-- [ ] 2.1 The socket-owner iterator and its miss counter
+- [x] 2.1 The socket-owner iterator and its miss counter
   - A separate read-only kernel object that walks tasks' open files and emits, for each
     socket, its cookie and its owner's process id and executable identity; record layout
     pinned by size and offset contracts
@@ -699,3 +699,17 @@ Rules for this spec:
   for every group, and the eight release assets derive from one list. Not done by design:
   `snitch-hyprland` (increment 4), the allow keys of any question (`write-gate`). Pushes,
   tags and the release are the operator's.
+- 2.1: closed after two review rounds (round 1 rejected only for wiring the boundary lacked:
+  the CodeQL trace and cppcheck now name `bpf/owners.bpf.c`, the records state nine slots) and
+  with the pipeline's whole lint set green on 8b3e002, including the bindings check ("identical
+  to the regeneration with Debian clang version 21.1.8 (13)"). The Owners object was never
+  loaded: its first load is the operator's root check (2.7). It reads the cookie from
+  `sk->__sk_common.skc_cookie.counter` by CO-RE, not through the helper; a socket whose cookie
+  was never generated reads 0 and binds nothing. For 2.3: a record read without a reference can
+  be stale for a task that execs or exits mid-walk, so a zero identity or a pid that is gone
+  stays unbound. Its boundary also covers the `owner_miss` row of `examples/api.md` and the
+  counter comment in `internal/api/types.go`.
+- Controller routine from here: the pipeline's whole lint set (`dagger call lint-all`) runs
+  on every commit from the private clone; implementers run golangci-lint from the pinned
+  image before reporting. It caught an errcheck finding task 1.6 had shipped (fixed in
+  8b3e002).
