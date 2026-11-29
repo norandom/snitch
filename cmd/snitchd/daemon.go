@@ -178,7 +178,7 @@ func (d *daemon) loadObjects() error {
 	}
 	opts := &ebpf.CollectionOptions{Maps: ebpf.MapOptions{PinPath: pinDir}}
 	if err := snitchbpf.LoadSnitchObjects(&d.objs, opts); err != nil {
-		return fmt.Errorf("load: %w", err)
+		return fmt.Errorf("load: %w", withVerifierLog(err))
 	}
 	rd, err := ringbuf.NewReader(d.objs.Events)
 	if err != nil {

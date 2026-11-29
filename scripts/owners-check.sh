@@ -16,7 +16,11 @@
 #            answers it with 4 KiB, the client reads that and holds the connection. Then the API
 #            is read (status and snapshot only; a malformed reply fails the step at once) until
 #            the owner lookups have booked that answer inbound and named the earlier socket,
-#            within -t seconds, and every check prints PASS or FAIL with its evidence.
+#            within -t seconds, and every check prints PASS or FAIL with its evidence. An
+#            unavailable iterator does not end the read: it goes on until owner_miss rises (two
+#            lookups ran over a parked cookie) or the bound passes, and a failed O1 prints what
+#            was parked. L1 prints the second client's own row (python3 -> 127.0.0.1:port) with
+#            its bytesSent, the evidence whether loopback egress is counted on this host.
 #   stop     ends the processes and removes what was written in the directory; called again,
 #            it is a no-op.
 #   selftest replays the saved replies of scripts/owners-check-fixtures through the same
@@ -147,11 +151,13 @@ alive() { # alive <pid> <executable>: the process exists and still runs that exe
 #    get <file> <dotted.path>   one value of a saved reply
 #    link <pid> <port> <local|remote>   the established sockets of the pid on that side of the
 #                                               port ("inode local->remote" each); exit 1 without
-#    check <dir> <listener> <earlier>   the checks over the saved replies; exit: how many failed
+#    check <dir> <listener> <earlier> [port]   the checks over the saved replies (port: the second
+#                                               client's row, L1); exit: how many failed
 py=$(cat <<'PY'
 import json, os, socket, sys, threading, time
 
 PAYLOAD = b"o" * 4096   # what the listener answers: a few KiB, no newline
+SECOND_LINE = b"owners-check second\n"   # the second client's one line to the listener
 UNKNOWN = "unknown"
 OWNER_ORIGINS = ("inbound", "earlier")
 
@@ -197,7 +203,7 @@ def answer(conn):
 
 def hold(port):
     s = socket.create_connection(("127.0.0.1", port), timeout=5)
-    s.sendall(b"owners-check second\n")
+    s.sendall(SECOND_LINE)
     got = 0
     while got < len(PAYLOAD):
         chunk = s.recv(65536)
@@ -348,11 +354,22 @@ def ready(owners, entries, listener, earlier):
     return bool(mine and theirs)
 
 
+def owner_miss(status):
+    miss = walk(status, "status.counters.egress.counters.owner_miss")
+    return miss if isinstance(miss, int) and not isinstance(miss, bool) else 0
+
+
 def poll(path, directory, bound, listener, earlier):
     # status and snapshot about once a second until the owner lookups named both sockets of this
-    # run, the iterator turns out unavailable or the bound passes; the last replies go to the
-    # directory. Exit 0 ready, 1 the bound passed, 2 the owner lookups cannot name anything on
-    # this daemon, 3 the API stopped answering, 4 a malformed reply.
+    # run, the lookups turn out unable to name anything or the bound passes; the last replies go
+    # to the directory. Exit 0 ready, 1 the bound passed, 2 the owner lookups cannot name
+    # anything on this daemon, 3 the API stopped answering, 4 a malformed reply.
+    # An unavailable iterator does not end the read at once: the lookups still run while
+    # cookies are parked, and the second one that misses a cookie books it to the unresolved
+    # row and counts it in owner_miss. The read goes on until owner_miss is above zero (two
+    # lookups ran over a parked cookie) or the bound passes, so the saved replies show whether
+    # any cookie was parked at all. The status serves no lookup count for an unavailable
+    # iterator, so owner_miss is the one sign that two lookups ran.
     deadline = time.monotonic() + bound
     failures = 0
     while True:
@@ -374,8 +391,13 @@ def poll(path, directory, bound, listener, earlier):
         else:
             save(directory, status, snap)
             owners = walk(status, "status.counters.owners")
-            if walk(status, "status.counting") is False or (isinstance(owners, dict) and owners.get("available") is False):
-                return 2   # no lookup will ever name anything on this daemon: O1 says why
+            if walk(status, "status.counting") is False:
+                return 2   # no lookup runs on this daemon at all: O1 says why
+            if isinstance(owners, dict) and owners.get("available") is False:
+                if owner_miss(status) > 0 or time.monotonic() >= deadline:
+                    return 2   # nothing will be named; O1 says why, O1's notes what was parked
+                time.sleep(1)
+                continue
             if ready(owners, snap.get("entries") or [], listener, earlier):
                 return 0
             if time.monotonic() >= deadline:
@@ -391,7 +413,28 @@ def destination(e):
     return "addr %r, port %s, protocol %r" % (e.get("addr", ""), e.get("port", 0), e.get("protocol", ""))
 
 
-def check(directory, listener, earlier):
+def second_row(entries, listener, port):
+    # The second client's own row (an event row: it connected after the daemon started): program
+    # python3 by its path, destination 127.0.0.1:port. Printed, not asserted: its bytesSent is the
+    # evidence whether the byte counter (count_egress) counts loopback egress on this host. The
+    # client sent one line (SECOND_LINE) on that connection; above zero means loopback egress is
+    # counted, zero means it is not, and the inbound and earlier rows then cannot get bytes.
+    if port is None:
+        print("  info  L1 the second client's own row: no port given (a replay): not read")
+        return
+    own = [e for e in entries if e.get("path") == listener and e.get("addr") == "127.0.0.1"
+           and e.get("port") == port and not e.get("origin")]
+    if not own:
+        print("  info  L1 the second client's own row (python3 -> 127.0.0.1:%d): none in the snapshot; %s rows of %s: %s"
+              % (port, len([e for e in entries if e.get("path") == listener]), listener, describe([e for e in entries if e.get("path") == listener])))
+        return
+    sent = own[0].get("bytesSent") or 0
+    print("  info  L1 the second client's own row (program %s, python3 -> 127.0.0.1:%d %s): bytesSent %s of the %d-byte line it sent: %s"
+          % (own[0].get("program"), port, own[0].get("protocol", ""), sent, len(SECOND_LINE),
+             "loopback egress IS counted here" if sent > 0 else "loopback egress is NOT counted here"))
+
+
+def check(directory, listener, earlier, port=None):
     # The checks over the two saved replies. Each prints PASS or FAIL with its evidence; the exit
     # status is how many failed. A reply of the wrong shape is one FAIL and nothing else. O1 to
     # O3 are the facts of this run, O4 and O5 read the two rows of this run (skipped when neither
@@ -425,6 +468,7 @@ def check(directory, listener, earlier):
         return found
 
     owners = walk(status, "status.counters.owners")
+    o1_failed = len(failed)
     if not isinstance(owners, dict):
         verdict(False, "O1 owners iterator loaded", "counters.owners is absent from the status (counting %s): a daemon without the owner lookups" % json.dumps(walk(status, "status.counting")))
     elif owners.get("available") is not True:
@@ -435,6 +479,13 @@ def check(directory, listener, earlier):
     else:
         counts = owners.get("counters") or {}
         verdict(True, "O1 owners iterator loaded", "runs %s, bound %s cookies" % (counts.get("runs"), counts.get("bound", 0)))
+    if len(failed) > o1_failed:
+        # Whether anything was parked: a cookie two lookups missed is counted in owner_miss and
+        # its bytes are in the unresolved row (poll read on until one was, or its bound passed).
+        unresolved = rows(entries, "unresolved")
+        print("        parked: owner_miss %s; unresolved rows: %s%s" % (owner_miss(status), describe(unresolved),
+              "" if owner_miss(status) > 0 else " (no cookie was booked: none was parked, or fewer than two lookups ran within the read)"))
+    second_row(entries, listener, port)
 
     mine = named_row(listener, "inbound", "O2 the accepted socket is named, origin inbound")
     theirs = named_row(earlier, "earlier", "O3 the earlier socket is named, origin earlier")
@@ -490,7 +541,7 @@ elif mode == "link":
         print(line)
     sys.exit(0 if found else 1)
 elif mode == "check":
-    sys.exit(check(args[0], args[1], args[2]))
+    sys.exit(check(args[0], args[1], args[2], int(args[3]) if len(args) > 3 and args[3] else None))
 PY
 )
 pyrun() { python3 -I -c "$py" "$@"; }
@@ -588,7 +639,7 @@ read_api() { # the poll in the background and wait: a trapped signal ends the wa
   case $rc in
     0) echo "  PASS  A2 API: the listener's answer booked inbound and the earlier socket named, after $((tenths / 10)).$((tenths % 10)) s" ;;
     1) echo "  FAIL  A2 API: not both rows of this run (the inbound one with the answer, the earlier client's) within $bound s; the checks read the last replies"; failed=$((failed + 1)) ;;
-    2) echo "  FAIL  A2 API: the owner lookups of this daemon cannot name anything; O1 says why"; failed=$((failed + 1)) ;;
+    2) echo "  FAIL  A2 API: the owner lookups of this daemon cannot name anything (read for $((tenths / 10)).$((tenths % 10)) s: until owner_miss rose or the bound); O1 says why"; failed=$((failed + 1)) ;;
     4) echo "  FAIL  A2 API: a malformed reply (the api: line above quotes it); nothing is asserted on it"; failed=$((failed + 1)); return 1 ;;
     *) echo "  FAIL  A2 API: $sock stopped answering three times (the daemon ended?)"; failed=$((failed + 1)); return 1 ;;
   esac
@@ -605,20 +656,20 @@ phase_assert() { # the earlier client still there, the second client, the API re
   [ "$failed" -eq 0 ] || return 1   # without the second connection O2 has nothing to find
   read_api || return 1
   step "A3 earlier client: still running, its connection still established after the API read" earlier_holds
-  python3 -I -c "$py" check "$dir" "$listener_exe" "$earlier_exe" || failed=$((failed + $?))
+  python3 -I -c "$py" check "$dir" "$listener_exe" "$earlier_exe" "$(cat "$dir/port" 2>/dev/null || true)" || failed=$((failed + $?))
   echo "owners-check: $failed failed checks"
   [ "$failed" -eq 0 ]
 }
 
 phase_selftest() { # every case of the fixtures' cases file through the checks, against its verdict
-  local name want status snapshot listener earlier rc bad=0 n=0 out
+  local name want status snapshot listener earlier port rc bad=0 n=0 out
   echo "== owners-check selftest: the saved replies of $fixtures through the checks"
   selftmp=$(mktemp -d)
-  while read -r name want status snapshot listener earlier; do
+  while read -r name want status snapshot listener earlier port; do
     case $name in ''|'#'*) continue ;; esac
     n=$((n + 1))
     cp "$fixtures/$status" "$selftmp/status.json"; cp "$fixtures/$snapshot" "$selftmp/snapshot.json"
-    out=$(pyrun check "$selftmp" "$listener" "$earlier" 2>&1) && rc=0 || rc=$?
+    out=$(pyrun check "$selftmp" "$listener" "$earlier" "${port:-}" 2>&1) && rc=0 || rc=$?
     if printf '%s\n' "$out" | grep -q 'Traceback' || ! printf '%s\n' "$out" | grep -q '^  \(PASS\|FAIL\)  '; then
       echo "  BAD   $name: the checks crashed instead of giving a verdict"; bad=$((bad + 1))
     elif { [ "$rc" -eq 0 ] && [ "$want" = pass ]; } || { [ "$rc" -ge 1 ] && [ "$want" = fail ]; }; then

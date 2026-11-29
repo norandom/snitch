@@ -151,7 +151,7 @@ func (s *dnsState) off(err error) *dnsState {
 	s.on, s.reason = false, err.Error()
 	s.stats, s.contracts = nil, nil
 	s.rules, s.domains, s.resolvers = putDel{}, putDel{}, putDel{}
-	s.log("dns tap off: " + s.reason)
+	s.log("dns tap off: " + verifierLog(err)) // the whole verifier log; the status keeps reason
 	return s
 }
 

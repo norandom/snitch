@@ -5,8 +5,10 @@
 # dev VM's monitor run; the last two columns are the paths of the host the fixtures were
 # written for and need not exist. Each failing case breaks one check, or the shape of one
 # reply (a reply the daemon must never give, kept so the checks name it instead of crashing).
+# An optional seventh column is the listener's port: the checks then print the second client's
+# own row (L1, information only: it does not change the verdict).
 #
-# name                   verdict  status                   snapshot                         listener              earlier
+# name                   verdict  status                   snapshot                         listener              earlier       [port]
 ok                       pass     status-ok.json           snapshot-ok.json                /usr/bin/python3.14   /usr/bin/bash
 old-daemon               fail     status-old.json          snapshot-old.json               /usr/bin/python3.14   /usr/bin/bash
 iterator-unavailable     fail     status-unavailable.json  snapshot-no-origins.json      /usr/bin/python3.14   /usr/bin/bash
@@ -25,3 +27,6 @@ entries-not-a-list       fail     status-ok.json           snapshot-entries-obje
 entry-not-an-object      fail     status-ok.json           snapshot-entry-not-object.json  /usr/bin/python3.14   /usr/bin/bash
 bytes-sent-text          fail     status-ok.json           snapshot-bytes-sent-text.json   /usr/bin/python3.14   /usr/bin/bash
 runs-text                fail     status-runs-text.json    snapshot-ok.json                /usr/bin/python3.14   /usr/bin/bash
+second-client-row       pass     status-ok.json           snapshot-second-row.json        /usr/bin/python3.14   /usr/bin/bash   40000
+second-client-no-row    pass     status-ok.json           snapshot-ok.json                /usr/bin/python3.14   /usr/bin/bash   40000
+unavailable-parked      fail     status-unavailable.json  snapshot-no-origins.json        /usr/bin/python3.14   /usr/bin/bash   40000

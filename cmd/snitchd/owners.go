@@ -104,7 +104,7 @@ func newOwnerLookup(deps ownerDeps, since time.Time) *ownerLookup {
 	it, err := deps.load()
 	if err != nil {
 		o.reason = err.Error()
-		o.log("owners iterator unavailable: " + o.reason)
+		o.log("owners iterator unavailable: " + verifierLog(err)) // the whole log; the status keeps reason
 		return o
 	}
 	o.open, o.release = it.open, it.release
