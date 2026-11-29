@@ -3,7 +3,8 @@
 // 11.3, 12.2): the debs installed and driven for real in each contract distro's own
 // userspace, inside containers, from one `dagger call`. The assertions are
 // the design's groups - ci-debs' ten and desktop-split's eleventh to
-// fifteenth: the base alone, the upgrade from the released 1.2.0 package, the
+// fifteenth, four of which exist today (14 is the Hyprland package's, a later
+// increment): the base alone, the upgrade from the released 1.2.0 package, the
 // KDE package, into which the tray's headless exercise (group 8) moved,
 // after its install, and the front-end guide's example against the stand-in
 // with only the base installed - every one named in the log as it passes or
@@ -30,9 +31,11 @@
 //     or rootful-podman workstation expose /var/run/docker.sock, and the
 //     socket is the same door in CI and locally, which is the parity the
 //     feature exists for (R1.2). The engine-run driver container holds only
-//     the pinned docker CLI (a transport, never a build tool), the deb under
-//     test, and the assertion scripts; the sibling containers it boots under
-//     the host daemon are the actual per-distro smoke containers.
+//     the pinned docker CLI (a transport, never a build tool), the debs under
+//     test (every package of the table, and the released 1.2.0 package the
+//     upgrade group starts from), and the assertion scripts; the sibling
+//     containers it boots under the host daemon are the actual per-distro
+//     smoke containers.
 package main
 
 import (
@@ -50,7 +53,7 @@ import (
 // same and the daemon can never reach a host-global LSM attach on a machine
 // whose LSM list does include bpf - both doors then see the one expected
 // journal signature, and the smoke can never attach anything), waits for
-// systemd to reach a stable state, stages the deb, and runs one script per
+// systemd to reach a stable state, stages the debs, and runs one script per
 // assertion group through `docker exec -i bash -s` (stdin, so group scripts
 // never nest shell inside shell). Step lines print as they complete; a
 // failing group prints its own evidence line before exiting non-zero, so the
@@ -147,7 +150,7 @@ case "$state" in
 	*) die "sibling boot: systemd never reached a stable state (last: $state)" ;;
 esac
 
-# The deb under test, staged through the same socket (docker cp streams the
+# The debs under test, staged through the same socket (docker cp streams the
 # driver's copy; the sibling never reaches back into the engine).
 docker cp "/deb/$DEBFILE" "$S:/deb.deb" || die "stage: the deb never reached the sibling"
 step "stage: $DEBFILE"
@@ -1472,18 +1475,19 @@ dpkg -s snitch >/dev/null 2>&1 && die "snitch is still known to dpkg after the p
 say "with only the base installed: $(grep '^state: ' "$out"); $(grep '^question: ' "$out"); answered b, and the daemon answered: $(grep '^daemon: ' "$out"); the stand-in recorded one rule.add ($recorded) and its effective rules hold the deny; purged again, dpkg knows nothing of snitch"
 `
 
-// Smoke is the deb's in-container proof on one contract distro (R5.3): the
-// same deb the release publishes, installed and driven inside the distro's
-// own userspace, systemd as PID 1 included, every assertion group named in
-// the log and every failure exiting non-zero naming its group. The deb comes
-// from the module's own assembly - Smoke runs Deb inside, whose DistroProof
-// gates it (clean tree, tag on HEAD) and whose forky-built binaries the proof
-// checksummed, so the smoke can only ever exercise the one deb this commit
-// and tag produce; the engine caches that whole chain, so a Deb that just
-// ran (or just ran in another distro's smoke) is free. Not a +check: the
-// answer is a verdict, but a verdict that runs minutes of containers per
-// distro on every `dagger check` would make the eight-check lint contract a
-// lie by performance - the smoke is invoked when a release asks for it.
+// Smoke is the debs' in-container proof on one contract distro (R5.3): the
+// same packages the release publishes, installed and driven inside the
+// distro's own userspace, systemd as PID 1 included, every assertion group
+// named in the log and every failure exiting non-zero naming its group. The
+// debs come from the module's own assembly - Smoke runs Deb inside, whose
+// DistroProof gates it (clean tree, tag on HEAD) and whose forky-built
+// binaries the proof checksummed, so the smoke can only ever exercise the
+// packages this commit and tag produce; the engine caches that whole chain,
+// so a Deb that just ran (or just ran in another distro's smoke) is free. Not
+// a +check: the answer is a verdict, but a verdict that runs minutes of
+// containers per distro on every `dagger check` would make the eight-check
+// lint contract a lie by performance - the smoke is invoked when a release
+// asks for it.
 func (c *Snitch) Smoke(
 	ctx context.Context,
 	// The repository root: the checkout Deb's guards assert and the assembly
@@ -1511,9 +1515,10 @@ func (c *Snitch) Smoke(
 		fmt.Printf("smoke: %s: distro: FAIL\n", distro)
 		return fmt.Errorf("smoke: %s: %w", distro, err)
 	}
-	// The one deb this commit and tag can produce, from the same module the
+	// The packages this commit and tag can produce, from the same module the
 	// release runs: DistroProof inside Deb refuses anything else, so the
-	// smoke and the published asset cannot diverge (5.5's single-deb rule).
+	// smoke and the published assets cannot diverge (5.5's single-deb rule,
+	// which one package set keeps for every package of the table).
 	deb, err := c.Deb(ctx, source, version)
 	if err != nil {
 		fmt.Printf("smoke: %s: deb: FAIL\n", distro)

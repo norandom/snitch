@@ -21,7 +21,7 @@ client of the daemon and never touches BPF. Decision order in the kernel is fixe
 proto, any) → mode default (monitor allows and reports, enforce denies and reports).
 
 The user-side binary `cmd/snitch` serves the Bubble Tea TUI (`overview` default, `egress`),
-one-shot `status` and `default` verbs, `-version`, and the 7-state KDE `tray` (`internal/sni`
+one-shot `status`, `default` and `api` verbs, `-version`, and the 7-state KDE `tray` (`internal/sni`
 imports `internal/tray`; `internal/term` isolates `charm.land/bubbletea/v2` and
 `charm.land/lipgloss/v2` over pure `internal/tui` + `internal/table` + `internal/clean`; shared
 `internal/client` and `internal/ask` import only `internal/api` wire types). `cmd/snitchd`
@@ -37,12 +37,21 @@ tracing return with `popups-trace`.
   `link.AttachLSM`, maps pinned under `/sys/fs/bpf/snitch`). Requires a kernel with
   `CONFIG_BPF_LSM` and `bpf` in the active LSM list; developed on Debian forky, kernel 7.2.
 - **TUI & tray**: Bubble Tea v2 + Lip Gloss v2 isolated in `internal/term`, plus `snitch` verbs
-  (`overview`, `egress`, `status`, `default`, `tray`, `-version`; see `docs/tui.md`). Interactive
+  (`overview`, `egress`, `status`, `default`, `api`, `tray`, `-version`; see `docs/tui.md`). Interactive
   popups (`watch`, `ask`) and process trace return with `popups-trace`.
 - **Packaging**: static Go binaries; GitHub releases pinned by sha256 by the consuming repo;
-  `.deb` package (`packaging/`) shipping systemd units (enabled at boot on fresh install, never started by it), GRUB
-  drop-in + `lsm-cmdline` helper, and `postinst`/`postrm` (running `update-grub` on configure
-  and removal, restarting a running snitchd on upgrade) and `prerm` (stop + disable on remove); Nix flake (`buildGoModule`) later. systemd units in `systemd/`.
+  `.deb` packages from one table (`debPackages` in `.dagger/deb.go`: one payload script and one
+  control directory per row, one shared recipe for the rest; two rows today, and
+  `snitch-hyprland` is one more row from increment 4 on). `snitch` (`packaging/`), the headless
+  base, ships now: the binaries, the systemd units (enabled at boot on fresh install, never
+  started by it), the GRUB drop-in + `lsm-cmdline` helper, `postinst`/`postrm` (running
+  `update-grub` on configure and removal, restarting a running snitchd on upgrade) and `prerm`
+  (stop + disable on remove); no `Depends`, `Recommends` bpftool only. `snitch-kde`
+  (`packaging/kde/`) ships now too: the tray's autostart entry (a regular file, no conffile,
+  no maintainer script) and its launcher entry; `Depends` on the base at the same version,
+  `Recommends` a session bus, `Suggests` Plasma. The smoke runs lintian once per package file;
+  the release publishes eight assets (two binaries, two packages, four sha256 sidecars) from
+  one list. Nix flake (`buildGoModule`) later. systemd units in `systemd/`.
 
 ## Key Libraries
 
@@ -173,4 +182,4 @@ the VM's disk is for the user's development.
 
 ---
 _Document standards and patterns, not every dependency_
-_updated 2026-11-25 (c-hardening): the compiler-as-observer rule replaces "CI never runs clang"_
+_updated 2026-11-29 (desktop-split): two packages from one table today (`snitch`, `snitch-kde`; `snitch-hyprland` is a later row); the verbs gain `api`_

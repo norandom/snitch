@@ -129,7 +129,7 @@ Rules for this spec:
   - _Boundary: docs/frontends.md, scripts/frontend-example.sh, .dagger/smoke.go (example group), cmd/snitch/guide_test.go_
   - _Depends: 1.3, 1.6_
   - _Requirements: 12.1, 12.2, 12.3, 12.4, 12.5_
-- [ ] 1.8 Install documentation
+- [x] 1.8 Install documentation
   - README: headless install, the package to add for Plasma, that the Hyprland package
     follows, other desktops use the terminal client and the front-end guide; `docs/tray.md`,
     `docs/ci-debs.md` and the steering files state the package split
@@ -591,7 +591,7 @@ Rules for this spec:
     `vpn-double-count`, `geoip-charts`) to this spec; the named constant of 4.2 (the first
     release that accepts a time-to-live) is checked against the version this spec ships as
   - Done when: that test is green and the roadmap has no open item this spec delivered
-  - _Boundary: internal/api/doc_test.go, examples/api.md, docs/frontends.md, .kiro/steering/*.md, CLAUDE.md_
+  - _Boundary: internal/api/doc_test.go, examples/api.md, docs/frontends.md, .kiro/steering/*.md, CLAUDE.md, .dagger (comments only: "eight-check lint contract" in five places, seven checks exist)_
   - _Requirements: 11.8, 12.5_
 - [ ] 7.2 The whole tree is clean
   - Done when: `gofmt -l .` prints nothing and `go vet ./...`, `go test -race ./...`,
@@ -688,3 +688,13 @@ Rules for this spec:
   recording exactly one deny rule. `cmd/snitch/guide_test.go` is at 292 lines. The example
   rejects a zoned address as "not an address" before its local check (the daemon emits no
   zones).
+- 1.8: closed after two review rounds (round 1: two present-tense counts were wrong, "fifteen
+  smoke groups" and "three packages": there are fourteen groups, numbered to fifteen with 14
+  the Hyprland package's, and two package rows today). Every count in `docs/ci-debs.md` was
+  re-checked against the code by the reviewer. Left for 7.1 by the controller's ruling: five
+  pipeline comments say "eight-check lint contract" while seven checks exist
+  (`.dagger/smoke.go` twice, `deb.go`, `build.go` twice).
+- Increment 1 complete (2026-11-29): the deb lane is green on both distributions at 0604c5d
+  for every group, and the eight release assets derive from one list. Not done by design:
+  `snitch-hyprland` (increment 4), the allow keys of any question (`write-gate`). Pushes,
+  tags and the release are the operator's.

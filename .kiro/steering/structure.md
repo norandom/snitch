@@ -6,7 +6,7 @@ A standard Go module layout around two BPF programs. The kernel side lives in `b
 generated Go bindings in `internal/bpf/`, each binary under `cmd/`. Shared daemon logic goes
 into `internal/<domain>/` packages as it appears (rules, api, dns, enrich); nothing under
 `internal/` is importable from outside the module. Both `snitchd` and the user-side
-`snitch` binary (TUI, status, trial verbs, and KDE tray) are pure Go.
+`snitch` binary (TUI, status, trial and `api` verbs, and KDE tray) are pure Go.
 
 ## Directory Patterns
 
@@ -29,7 +29,7 @@ bindings check regenerates in the pinned image and compares. Never edited by han
 
 ### Binaries
 **Location**: `cmd/snitchd/` (root daemon), `cmd/snitch/` (user binary: `snitch` overview TUI,
-`egress`, `status`, `default`, `tray`, `-version`)
+`egress`, `status`, `default`, `api`, `tray`, `-version`)
 **Purpose**: `main` packages: flag parsing, wiring, signal handling. Logic that needs a unit
 test moves into an `internal/` package. `go build -o snitch ./cmd/snitch` (or `/tmp/snitch`
 when keeping the repo root clean) builds the unified operator binary.
@@ -45,16 +45,18 @@ and one-shot verbs; the 7-state KDE tray (`sni` imports `tray`, which imports `a
 **Example**: `internal/rules` owns parsing, path/glob → inode+dev resolution and the map
 encoding, and is tested without root.
 
-### Service units and assets
-**Location**: `systemd/` (`snitchd.service`, `snitchd-trial-boot.service`), `desktop/`, `packaging/`, `docs/*.png`
-**Purpose**: daemon service and boot-revert units, desktop tray autostart, Debian packaging inputs (control metadata, GRUB drop-in, `lsm-cmdline` helper, `postinst`/`postrm` maintainer scripts), and documentation screenshots. Lint `scripts/*.sh` and `packaging/*.sh` with `shellcheck`.
+### Service units, packages and assets
+**Location**: `systemd/` (`snitchd.service`, `snitchd-trial-boot.service`), `desktop/`, `packaging/` (with `packaging/kde/`), `docs/*.png`
+**Purpose**: daemon service and boot-revert units; the tray's one desktop entry (`snitch-tray.desktop`, shipped twice by `snitch-kde`: `/etc/xdg/autostart/` and `/usr/share/applications/`); Debian packaging inputs, one directory per package, each a row of the package table in `.dagger/deb.go` — `packaging/` for the base `snitch` (control, conffile list, lintian overrides, GRUB drop-in, `lsm-cmdline` helper, `postinst`/`prerm`/`postrm`), `packaging/kde/` for `snitch-kde` (control and lintian overrides only: no conffile, no maintainer script), and, from desktop-split increment 4 on, `packaging/hyprland/` (not in the tree yet); and documentation screenshots. Lint `scripts/*.sh` and `packaging/*.sh` with `shellcheck`.
 
 ### Documentation
 **Location**: `README.md`, `docs/*.md`, `examples/`
 **Purpose**: the README addresses the Linux user (install, use, trial, rules, fail-safes) and
 indexes the docs by concern; reference material lives in `docs/`: `daemon.md` (running
-`snitchd`, service, trial, names, API), `tray.md`, `tui.md`, `development.md` (build, checks,
-release), plus the feature records `c-hardening.md`, `ci-debs.md`, `rugged.md`, `parity.md`.
+`snitchd`, service, trial, names, API), `tray.md`, `tui.md`, `frontends.md` (the guide for a
+front end of one's own, with its runnable example `scripts/frontend-example.sh`),
+`development.md` (build, checks, release), plus the feature records `c-hardening.md`,
+`ci-debs.md`, `rugged.md`, `parity.md`.
 Developer and operator detail goes into `docs/` and is linked from the README, not written into it.
 
 ### Specs and steering
@@ -102,3 +104,4 @@ Module path `github.com/norandom/snitch`; no replace directives, no vendoring.
 
 ---
 _Document patterns, not file trees. New files following patterns shouldn't require updates_
+_updated 2026-11-29 (desktop-split): packaging/kde, the api verb, frontends.md_

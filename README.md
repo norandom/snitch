@@ -21,22 +21,49 @@ Two programs:
 - Linux 6.12 or newer, amd64, systemd.
 - The `bpf` LSM active. Check with `cat /sys/kernel/security/lsm` (must contain `bpf`),
   `snitchd status` (the `hook:` line), or `scripts/lsm-check.sh` in a source checkout. If
-  `bpf` is not active yet, the `.deb` package arranges it on GRUB hosts for the next boot
+  `bpf` is not active yet, the `snitch` package arranges it on GRUB hosts for the next boot
   (see [Install](#install)); on non-GRUB boot loaders, append the `lsm=<list>,bpf` kernel
   parameter printed during install and reboot.
 - For the tray: KDE Plasma 6. The terminal UI needs only a terminal of 80x20 or larger.
 
 ## Install
 
-On Debian or Ubuntu, take the deb and its checksum from the
-[releases page](https://github.com/norandom/snitch/releases):
+On Debian or Ubuntu, take the packages and their checksums from the
+[releases page](https://github.com/norandom/snitch/releases). Two packages ship, and one is
+for every host:
+
+- `snitch` is the base: the daemon, the `snitch` command (the terminal UI and its one-shot
+  verbs) and the system services. Install it alone on a host without a desktop. It depends on
+  nothing and recommends only `bpftool`, for the kill switch, so it pulls in no session bus,
+  no desktop and no graphical library.
+- `snitch-kde` adds the KDE Plasma tray. On Plasma, install it in the same step as the base:
+  it needs `snitch` at the same version, and the tray starts with the session after that one
+  install.
+
+Every host, with or without a desktop:
 
 ```sh
 sha256sum -c snitch_<version>_amd64.deb.sha256
 sudo apt install ./snitch_<version>_amd64.deb
 ```
 
-On GRUB hosts where `bpf` is not active yet, installing the `.deb` verifies that every
+KDE Plasma, in one step:
+
+```sh
+sha256sum -c snitch_<version>_amd64.deb.sha256 snitch-kde_<version>_all.deb.sha256
+sudo apt install ./snitch_<version>_amd64.deb ./snitch-kde_<version>_all.deb
+```
+
+A package for Hyprland, `snitch-hyprland`, follows in a later release; it is not in this one.
+On any other desktop use the terminal client that `snitch` installs (`snitch` for the
+overview, `snitch status` for one line), or build a front end of your own with the
+[front-end guide](docs/frontends.md).
+
+Coming from 1.2.0: the upgrade needs no other package and keeps your rules and the operator
+file, and the tray's launcher entry moves from `snitch` to `snitch-kde`; add that package to
+keep the tray in the menu.
+
+On GRUB hosts where `bpf` is not active yet, installing the base package verifies that every
 installed kernel has `CONFIG_BPF_LSM=y`, configures `/etc/default/grub.d/snitch-lsm.cfg`
 to append `bpf` to the kernel's currently active LSM list, and runs `update-grub`. **Reboot
 after the first install** before expecting `snitchd` to see and block connections; until
@@ -53,12 +80,13 @@ cat /sys/kernel/security/lsm     # must include bpf
 
 (From a source checkout, `scripts/lsm-check.sh` checks all of these read-only.)
 
-The package enables `snitchd.service` and its boot revert `snitchd-trial-boot.service` at
-boot (in monitor mode: it watches, it blocks nothing until you start a trial), and restarts a
-running daemon when you upgrade. It starts nothing on install, creates no
-`/etc/snitch/operator`, and touches no rules beyond the sample. If you need no reboot (the
-hook is already active), start the daemon now; then name yourself as the operator, the one
-user besides root who may block, allow and start trials:
+The `snitch` package enables `snitchd.service` and its boot revert
+`snitchd-trial-boot.service` at boot (in monitor mode: it watches, it blocks nothing until you
+start a trial), and restarts a running daemon when you upgrade. It starts nothing on install,
+creates no `/etc/snitch/operator`, and touches no rules beyond the sample. `snitch-kde` runs
+no script and starts nothing. If you need no reboot (the hook is already active), start the
+daemon now; then name yourself as the operator, the one user besides root who may block,
+allow and start trials:
 
 ```sh
 sudo systemctl start snitchd.service
@@ -66,7 +94,7 @@ echo "$USER" | sudo install -m 644 /dev/stdin /etc/snitch/operator
 ```
 
 `sudo systemctl disable snitchd.service snitchd-trial-boot.service` turns autostart off;
-upgrades keep that choice. Removing the package stops and disables both.
+upgrades keep that choice. Removing `snitch` stops and disables both.
 
 Then look:
 
@@ -114,8 +142,8 @@ scale, so small flows stay visible next to large ones.
 
 `snitch tray` puts one icon into the KDE system tray. The icon shows the daemon's state, the
 menu shows its facts, and when a program connects somewhere no rule covers, a notification
-asks you to Allow or Block. The deb starts it with every KDE Plasma (or other XDG) session
-through `/etc/xdg/autostart/snitch-tray.desktop`; log out and back in after the first install,
+asks you to Allow or Block. The `snitch-kde` package starts it with every KDE Plasma (or other
+XDG) session, through the autostart entry it installs; log out and back in after the install,
 or start it now with `snitch tray &`. On Hyprland, which does not run XDG autostart by itself,
 add `exec-once = snitch tray` to `hyprland.conf` and Waybar's `tray` module (see
 [docs/tray.md](docs/tray.md#hyprland-and-waybar)). To turn autostart off for your user:
@@ -201,7 +229,7 @@ snitch is built around that not happening:
 | Another program running as you | It can write rules through the daemon like you can: writes are authorised by user today. Hardening this (`write-gate`) is the next planned change. |
 
 Popups in the terminal (`watch`, `ask`) and the process chain behind a connection are
-planned (`popups-trace`).
+planned (`desktop-split`).
 
 ## For AI agents
 
@@ -216,9 +244,10 @@ policies and automatic baselining are planned, not shipped.
 |---|---|
 | Use the terminal UI: all keys, commands, configuration, exit codes | [docs/tui.md](docs/tui.md) |
 | Use the tray: icons, menu, questions, autostart | [docs/tray.md](docs/tray.md) |
+| Build your own tray or question front end (any desktop) | [docs/frontends.md](docs/frontends.md) |
 | Write rules | [examples/rules.toml](examples/rules.toml) |
 | Run the daemon: service, trials, rules by name, fail-safes | [docs/daemon.md](docs/daemon.md) |
-| Know what the deb installs and promises | [docs/ci-debs.md](docs/ci-debs.md) |
+| Know what the packages install and promise | [docs/ci-debs.md](docs/ci-debs.md) |
 | Script against the daemon | [examples/api.md](examples/api.md) |
 | Judge the security: kernel code hardening, known limits | [docs/c-hardening.md](docs/c-hardening.md), [docs/tui.md](docs/tui.md#limits) |
 | Build, test and release | [docs/development.md](docs/development.md), [docs/rugged.md](docs/rugged.md) |

@@ -97,6 +97,7 @@ Popup keys from the retired Python client (`temporary`, `snooze`, `session`, `te
 | `1` | `stdin` or `stdout` is not a terminal (`snitch` / `snitch egress`); `prctl(PR_SET_DUMPABLE, 0)` hardening failed; daemon refusal/error, declined prompt, or non-terminal confirmation in `default`; session-bus failure in `tray`. |
 | `2` | Usage error (unknown verb or flag, missing flag value, extra arguments to `-version`) or invalid configuration (`--since` / `periods` / `since` naming an unserved window, `trial` outside `1m..1h`, empty `periods` or `resort`, unparseable `config.toml`). |
 | `70` | Internal contract violation. The terminal is restored before the stack trace is printed to `stderr`; kernel decisions are unaffected. |
+| `api` | In one line: `0` once every request has its `reply` or `error` (an `error` is the daemon's answer, printed like any other line), or, with `-follow`, when `SIGINT`/`SIGTERM` ends the stream; `1` when the daemon is unreachable, does not answer within 5 s, or closes the connection first (in the request phase or during a follow), when the socket is not owned by `uid 0` (refused before anything is written), or when a signal interrupts before every request has its answer; `2` for a usage error (unknown flag, a line containing a newline, no request line at all, a `stdin` line over the limit). |
 
 ## Status Bar Example (Waybar)
 

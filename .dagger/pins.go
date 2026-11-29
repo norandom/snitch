@@ -33,7 +33,7 @@ const (
 	imageGoChecks = "golang:1.26.8"
 
 	// The distro-proof pair: both sides of the release contract get a native
-	// build plus an install of the deb in their own userspace. These suite
+	// build plus an install of the debs in their own userspace. These suite
 	// aliases are rolling tags (their digests move with every base rebuild);
 	// the design pins them by name deliberately — the distro is the variable
 	// under test, and a rebuild is expected input, not a broken pin.
@@ -235,10 +235,12 @@ const (
 //     ordering/ar headers are dpkg's deterministic path since 1.18.x.
 //   - The builder container is debian:forky (dpkg-deb 1.23.11), the one pinned
 //     reproducibility property of R7.2: binaries are built in both distros,
-//     but the deb is assembled exactly once, in forky.
-//   - Release assets: the six assets `snitchd`, `snitchd.sha256`,
+//     but each deb is assembled exactly once, in forky.
+//   - Release assets: the eight assets `snitchd`, `snitchd.sha256`,
 //     `snitch-linux-amd64`, `snitch-linux-amd64.sha256` (consuming repos
-//     match these), plus `snitch_<version>_amd64.deb` and
-//     `snitch_<version>_amd64.deb.sha256` (sidecar produced as
+//     match these), plus the two packages of the package table
+//     (.dagger/deb.go) with their sidecars, `snitch_<version>_amd64.deb` and
+//     `snitch-kde_<version>_all.deb` (sidecar produced as
 //     `sha256sum <name> > <name>.sha256` in the containing directory —
-//     the form `sha256sum -c` reads).
+//     the form `sha256sum -c` reads). release.yml derives the eight from its
+//     one `published=(...)` list, so a new package is one more entry.

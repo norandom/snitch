@@ -128,13 +128,21 @@ test on this VM with `-duration`, and the kill switch reset in a trap.
 - `cmd/snitchd/` the daemon. Imports `internal/lsm` (stdlib + `internal/contract` only; probes
   `/sys/kernel/security/lsm`, kernel build config, and GRUB config). Build + try:
   `go build -o /tmp/snitchd ./cmd/snitchd && sudo /tmp/snitchd -mode monitor -duration 10s`.
-- `packaging/` deb control files, GRUB drop-in (`grub-snitch-lsm.cfg`), `lsm-cmdline.sh` helper,
-  and `postinst.sh`/`postrm.sh` (runs `update-grub` on configure and removal; enables snitchd + trial-boot at boot on fresh
-  install, restarts a running snitchd on upgrade, `prerm` stops and disables on remove;
-  `packaging/*.sh` is checked by `shellcheck` alongside `scripts/*.sh`).
+- `packaging/` the deb inputs of the base package `snitch`: `control` (no `Depends`,
+  `Recommends: bpftool` only), `conffiles`, `lintian-overrides`, GRUB drop-in (`grub-snitch-lsm.cfg`),
+  `lsm-cmdline.sh` helper, and `postinst.sh`/`postrm.sh` (runs `update-grub` on configure and removal; enables snitchd + trial-boot at boot on fresh
+  install, restarts a running snitchd on upgrade, `prerm` stops and disables on remove).
+  `packaging/kde/` holds the KDE package `snitch-kde`: `control` (Depends `snitch (= version)`,
+  Recommends a session bus, Suggests Plasma; the tray's autostart entry as a regular file and
+  its launcher entry, no maintainer script) and its `lintian-overrides`; `packaging/hyprland/`
+  follows with desktop-split increment 4. Every package is one row of the package table in
+  `.dagger/deb.go`, built by one function; lintian runs once per package file in the smoke.
+  `packaging/*.sh` is checked by `shellcheck` alongside `scripts/*.sh`.
 - `cmd/snitch/` the user binary: `snitch` (overview TUI), `snitch egress`, `snitch status`,
-  `snitch default deny|allow [--keep]`, `snitch tray [-api PATH] [-ask all|enforce]
-  [-operator-file PATH]`, `snitch -version`; see `docs/tui.md`. One-way package layers: `internal/term`
+  `snitch default deny|allow [--keep]`, `snitch api [-api PATH] [-follow] [LINE...]` (a
+  pass-through to the daemon's API, the base of `docs/frontends.md`), `snitch tray [-api PATH]
+  [-ask all|enforce] [-operator-file PATH]`, `snitch -version`; see `docs/tui.md`. One-way
+  package layers: `internal/term`
   isolates Bubble Tea v2 / Lip Gloss v2 over pure `internal/tui`, `internal/table`, and
   `internal/clean`; `internal/sni` isolates session D-Bus over `internal/tray`; both share
   `internal/client` and `internal/ask`, which import `internal/api` types only. Build to
@@ -193,10 +201,13 @@ compiled live; names on events, table entries and learned observations, tap coun
 Spec `kde-tray` (2026-11-23, see `.kiro/specs/kde-tray/`): the user-side `snitch` binary —
 `snitch tray`, the KDE tray for Plasma 6 (one StatusNotifierItem with six drawn state icons,
 the facts menu, notifications with Allow and Block; only the operator answers, and every
-answer is one `rule.add` into the overlay — nothing changes a mode from the tray), autostart
-through `desktop/snitch-tray.desktop`, the godbus dependency above, released as
+answer is one `rule.add` into the overlay — nothing changes a mode from the tray), the
+tray's autostart and launcher entries (`desktop/snitch-tray.desktop`, shipped twice), the
+godbus dependency above, released as
 `snitch-linux-amd64` with its sha256. Open there: the host check on chandali and the final
-caps/CI task.
+caps/CI task. Since desktop-split (2026-11-29) the two desktop entries are the KDE package
+`snitch-kde`'s, and the base package `snitch` ships none; the packages are
+`snitch_<version>_amd64.deb` and `snitch-kde_<version>_all.deb` beside the two binaries.
 Spec `c-hardening` (2026-11-25, see `.kiro/specs/c-hardening/` and `docs/c-hardening.md`;
 implemented, root gates pending): extended clang warnings with `-Werror`, the four deferred
 cppcheck findings fixed, layout and limit contracts, counted fail-open runtime contracts in

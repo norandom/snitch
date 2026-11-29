@@ -99,25 +99,46 @@ write.
 
 ## Autostart
 
-The deb installs `snitch-tray.desktop` twice: in `/etc/xdg/autostart/` (a conffile), so
+The `snitch-kde` package ships `snitch-tray.desktop` twice: in `/etc/xdg/autostart/`, so
 Plasma and every other XDG session start `snitch tray` at login for every user, and in
-`/usr/share/applications/` as a launcher. The first login after the install starts it; to
-start it now, run `snitch tray &`. Without the deb (in a checkout it is
-`desktop/snitch-tray.desktop`), copy it for your user:
+`/usr/share/applications/` as a launcher for the menu. The base package `snitch` ships
+neither, so no entry of the tray is installed on a host that has only the base (the `snitch
+tray` command itself is in the base, as `/usr/bin/snitch`): until
+`snitch-kde` is added, the tray is started by hand or by a user's own entry (below). Since
+desktop-split, 2026-11-29. Before it the one deb shipped the launcher entry (up to 1.2.0);
+its autostart entry as a conffile existed only in a commit that was never released.
+
+Both entries are regular files, not conffiles, and the package runs no maintainer script. That
+is what makes the package behave as it does:
+
+- **Install**: the first login after the install starts the tray; to start it now, run
+  `snitch tray &`.
+- **Remove** (`apt remove snitch-kde`): both entries leave with the package, so new sessions
+  start no tray, while `snitch` and the daemon keep running unchanged.
+- **Install again**: the autostart entry and the launcher are back, byte for byte.
+- **Upgrade**: an edit of the system entry `/etc/xdg/autostart/snitch-tray.desktop` is
+  replaced by the package's file. A system-wide change therefore does not belong in that
+  file: put it in a site autostart directory that overrides the system entry, the way a
+  user's own directory does (next).
+- **Your own account**: a user's entry in `~/.config/autostart` overrides the system entry
+  for that user alone, and no package touches it: installing, upgrading and removing
+  `snitch-kde` leave it the same file, so the choice survives upgrades. To turn autostart off
+  for your user only, shadow the system entry:
+
+  ```sh
+  printf '[Desktop Entry]\nHidden=true\n' > ~/.config/autostart/snitch-tray.desktop
+  ```
+
+Without any package (in a checkout the entry is `desktop/snitch-tray.desktop`), copy it for
+your user:
 
 ```sh
 cp desktop/snitch-tray.desktop ~/.config/autostart/
 ```
 
-To turn autostart off for your user only, shadow the system entry:
-
-```sh
-printf '[Desktop Entry]\nHidden=true\n' > ~/.config/autostart/snitch-tray.desktop
-```
-
 The entry runs `snitch tray` at KDE's earliest autostart phase (safe: the item appears
 within 10 s of the tray host, whatever order Plasma starts in), and needs `snitch` on PATH:
-the deb installs it as `/usr/bin/snitch`, or from the release assets install
+the `snitch` package installs it as `/usr/bin/snitch`, or from the release assets install
 `snitch-linux-amd64` as `snitch`:
 
 ```sh
@@ -135,6 +156,9 @@ through systemd's XDG autostart generator). Start the tray from `hyprland.conf`:
 ```ini
 exec-once = snitch tray
 ```
+
+A package for Hyprland, `snitch-hyprland`, follows in a later release and is not in this one;
+the line above is how the tray starts today.
 
 The icon shows in any StatusNotifierItem host; on Hyprland that is Waybar's `tray` module.
 The `snitch status` line is a second, independent indicator for the bar (see

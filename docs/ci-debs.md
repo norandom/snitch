@@ -10,20 +10,31 @@ and promises, what the smoke proves and can never prove, what CodeQL covers
 and what it cannot, which parts belong to other owners, how to reproduce
 everything locally, and the deficits the feature carries today. Each section
 cites the requirements it discharges (`.kiro/specs/ci-debs/`, same directory).
+The record is as ci-debs shipped it; where `desktop-split` (2026-11-29) made a
+fact false, a dated note stands beside it, and [The packages since
+desktop-split](#the-packages-since-desktop-split) describes the present shape
+once.
 
 ## The deb (R4.1–R4.6)
 
-One distro-agnostic package, assembled exactly once per release: both contract
+One distro-agnostic package, assembled exactly once per release (since
+desktop-split, 2026-11-29: two packages from one recipe and one table, each
+assembled exactly once; see the section below): both contract
 distros build the binaries, the proof compares them checksum-for-checksum, and
 the pinned `debian:forky` builder (`dpkg-deb` 1.23.11) packs the forky pair
 (R4.1, R5.1). The version is the release tag with its leading `v` stripped
 (`v0.5.0` → `0.5.0`); the artifacts are `snitch_<version>_amd64.deb` plus its
-bare-filename `.sha256` (the form `sha256sum -c` reads). At the time of writing
+bare-filename `.sha256` (the form `sha256sum -c` reads; since desktop-split,
+2026-11-29, `snitch-kde_<version>_all.deb` and its sidecar are published beside
+them). At the time of writing
 the `-Znone` build is 9,871,552 bytes — the payload plus ar/tar structure, and
 the same commit and epoch rebuild to the same size (the reproducibility
 properties are below, in Local reproduction).
 
-Payload (11 shipped files under `/` plus `DEBIAN/`; every mode explicit, every file root-owned):
+Payload (twelve rows under `/` plus `DEBIAN/`: the eleven the base shipped up to 1.2.0 and
+the autostart entry a commit of 2026-11-28 added; every mode explicit, every file root-owned.
+Since desktop-split, 2026-11-29, the base ships the ten that are not the two desktop rows,
+which are `snitch-kde`'s now; group 2's count comes from its table):
 
 | path in package | source | mode | notes |
 |---|---|---|---|
@@ -32,14 +43,14 @@ Payload (11 shipped files under `/` plus `DEBIAN/`; every mode explicit, every f
 | `/usr/lib/snitch/lsm-cmdline` | `packaging/lsm-cmdline.sh` | 0755 | POSIX `sh` helper computing `lsm=<list>,bpf` from active LSMs and kernel configs |
 | `/usr/lib/systemd/system/snitchd.service` | repo unit, byte-identical | 0644 | enabled at boot by `postinst` (fresh install or from `< 1.2.0`), never started by it |
 | `/usr/lib/systemd/system/snitchd-trial-boot.service` | repo unit, byte-identical | 0644 | enabled at boot by `postinst` (fresh install or from `< 1.2.0`), never started by it |
-| `/usr/share/applications/snitch-tray.desktop` | repo desktop entry | 0644 | the launcher entry the desktop's menu resolves |
-| `/etc/xdg/autostart/snitch-tray.desktop` | repo desktop entry, byte-identical | 0644 | conffile (added 2026-11-28): every XDG session (Plasma included) starts `snitch tray` at login; a user opts out with a `Hidden=true` copy in `~/.config/autostart/` |
+| `/usr/share/applications/snitch-tray.desktop` | repo desktop entry | 0644 | the launcher entry the desktop's menu resolves (since desktop-split, 2026-11-29: `snitch-kde`'s file, no longer the base's) |
+| `/etc/xdg/autostart/snitch-tray.desktop` | repo desktop entry, byte-identical | 0644 | conffile (added 2026-11-28): every XDG session (Plasma included) starts `snitch tray` at login; a user opts out with a `Hidden=true` copy in `~/.config/autostart/` (since desktop-split, 2026-11-29: this row never shipped in a release; the entry is `snitch-kde`'s, as a regular file) |
 | `/etc/default/grub.d/snitch-lsm.cfg` | `packaging/grub-snitch-lsm.cfg` | 0644 | GRUB drop-in (declared conffile); invokes `lsm-cmdline` when executable |
 | `/etc/snitch/rules.toml` | `examples/rules.toml`, byte-identical | 0644 | the sample: a declared conffile, validated by `snitchd check` before packing |
 | `/usr/share/doc/snitch/copyright` | `LICENSE` | 0644 | the license, where policy puts it |
 | `/usr/share/doc/snitch/changelog.Debian.gz` | generated (version + epoch date) | 0644 | `gzip -9n`, `LC_ALL=C` — a function of the commit alone |
 | `/usr/share/lintian/overrides/snitch` | `packaging/lintian-overrides` | 0644 | the package's policy-deviation review record (see below) |
-| `DEBIAN/control` | `packaging/control` + injected Version and Installed-Size | 0644 | no `Depends`; `Recommends` bpftool and a session bus, `Suggests` the KDE side (R4.5) |
+| `DEBIAN/control` | `packaging/control` + injected Version and Installed-Size | 0644 | no `Depends`; `Recommends` bpftool and a session bus, `Suggests` the KDE side (R4.5) (since desktop-split, 2026-11-29: `Recommends: bpftool` alone and no `Suggests`; the session bus and the Plasma `Suggests` moved to `snitch-kde`'s control) |
 | `DEBIAN/conffiles` | `packaging/conffiles` | 0644 | lists `/etc/default/grub.d/snitch-lsm.cfg` and `/etc/snitch/rules.toml` |
 | `DEBIAN/postinst` | `packaging/postinst.sh` | 0755 | `configure`: runs `update-grub` when present and prints next-boot status or manual `lsm=` line; enables both units at boot (fresh install or from `< 1.2.0`); restarts `snitchd.service` if it is running |
 | `DEBIAN/prerm` | `packaging/prerm.sh` | 0755 | `remove`: stops `snitchd.service` and disables both units; never fails |
@@ -141,7 +152,96 @@ its notifications name). Suggests, not Recommends, for the KDE side: apt
 installs Recommends by default, and a headless host must not pull Plasma in.
 `dpkg -i` ignores both fields, so the smoke's zero-dependency install stands.
 The names were checked with `apt-cache` in forky and 26.04 (the session bus is
-virtual; `dbus-user-session` provides it in both).
+virtual; `dbus-user-session` provides it in both). Since desktop-split,
+2026-11-29, the base's `Recommends` is `bpftool` alone and it has no `Suggests`:
+the session bus (`default-dbus-session-bus | dbus-session-bus`, still a
+Recommends) and the Plasma side (`plasma-workspace, breeze-icon-theme`, still a
+Suggests) are `snitch-kde`'s relations, and the headless install pulls in none
+of them (the smoke's group 11 proves it).
+
+## The packages since desktop-split
+
+The present shape, stated once (2026-11-29; requirements 1, 2 and 11 of
+`.kiro/specs/desktop-split/`). Everything ci-debs built for one deb is written
+once in the module and shared: `.dagger/deb.go` holds a package table
+(`debPackages`), one row per package, and one tree function per row that runs
+the row's payload script and then the recipe every package shares (its own
+documentation directory and changelog, the control edits, `md5sums`, the epoch
+touch, the `dpkg-deb` flags and the sidecar). A third package is one more row
+with its control file under `packaging/`; nothing else in the file moves.
+
+| package | arch | what it ships | relations | maintainer scripts |
+|---|---|---|---|---|
+| `snitch` | amd64 | the base: the payload table above without its two desktop rows (10 files) plus `DEBIAN/control`, `conffiles`, `postinst`, `prerm`, `postrm`, `md5sums` | no `Depends`; `Recommends: bpftool` | postinst, prerm, postrm (unchanged) |
+| `snitch-kde` | all | `/etc/xdg/autostart/snitch-tray.desktop` (a regular file, not a conffile), `/usr/share/applications/snitch-tray.desktop`, `/usr/share/doc/snitch-kde/` (copyright, changelog), `/usr/share/lintian/overrides/snitch-kde` (5 files) plus `DEBIAN/control` and `md5sums` | `Depends: snitch (= the release's version)`; `Recommends: default-dbus-session-bus \| dbus-session-bus`; `Suggests: plasma-workspace, breeze-icon-theme`; `Breaks` and `Replaces: snitch (<< 1.3.0)` | none |
+
+- **Why the autostart entry is a regular file** (the operator's ruling of
+  2026-11-28, after two review rounds): dpkg keeps a conffile on remove and
+  deletes it only on purge, so a conffile would leave the tray starting after
+  `apt remove snitch-kde`; deleting it from a `postrm` makes dpkg treat the file
+  as deleted by the administrator, and a reinstall does not restore it. A
+  regular file leaves with the package and returns with every install. What
+  that gives up is written in the package's own description: an administrator's
+  edit of the system entry is replaced on upgrade, so a system-wide change
+  belongs in a site or user autostart directory that overrides it, and a user's
+  `Hidden=true` entry in `~/.config/autostart` is never touched.
+- **Reproducibility**: the same epoch, builder and `-Znone` flags for every row,
+  so the two-build proof holds per package (byte-identical files and sidecars
+  for `snitch` and `snitch-kde` alike, and `dpkg-deb -f` showing every relation).
+- **The smoke's assertion groups**: fourteen since desktop-split, numbered to
+  fifteen (14 is the Hyprland package's, a later increment). The driver runs 1
+  to 7, then 9 (group 2's table lost its two desktop rows and its count comes
+  from that table), then these, in the sibling:
+  - **11 base alone**: no file under `/etc/xdg` or `/usr/share/applications`;
+    `apt-get install -s` of the base with recommends, simulated against a
+    package status with nothing installed, lists no `dbus`, `libx`, `libwayland`
+    or `plasma` package (the same simulation for the 1.2.0 deb must list a dbus
+    package, or the group dies: against the sibling's own status the scan would
+    be vacuous, since its boot install brings a session bus); the terminal verbs
+    answer against the stand-in daemon.
+  - **12 upgrade from 1.2.0**: the released deb, fetched once per run and
+    checked against the sha256 of its release sidecar (below); the group refuses
+    a version not above 1.2.0. With no other package present the upgrade keeps
+    the rules and the operator file byte for byte, takes 1.2.0's launcher entry
+    away, keeps both units enabled and asks for exactly one restart.
+  - **13 KDE package**: its five files owned 0:0 and byte-equal to the deb;
+    dpkg's control files exactly `list md5sums` (no maintainer script); an
+    install against a base of another version refused by apt and by dpkg; a
+    user's disabling entry the same file through install, upgrade and removal;
+    removal takes both entries away and leaves the base, its units and the
+    daemon; installing again brings them back. Group 8, the tray's headless
+    exercise, runs inside this group after its install: the exercise followed
+    the files it needs to the package that ships them.
+  - **15 front-end example**: `scripts/frontend-example.sh` of
+    `docs/frontends.md` against the stand-in with only the base installed.
+
+  Last, in the driver, **10 lintian** runs once per package file, with a verdict
+  line naming each. Group 14 is the Hyprland package's, from increment 4 on; it
+  does not exist yet.
+- **The pinned 1.2.0 deb**: `oldDebURL` in `.dagger/pins.go` names
+  `snitch_1.2.0_amd64.deb` on the releases page and `oldDebSHA256` the digest
+  its sidecar publishes; the driver fetches it once per run before the sibling
+  boots, with a bounded wait (a connect timeout, a limit per attempt and five
+  retries on every error, after a stalled download once failed a lane run
+  before any group), and refuses a file that does not match. The sidecar itself
+  is not fetched: the pin is the part the run cannot influence.
+- **The release publishes eight assets from one list**: `published=(...)` in
+  `release.yml` names `snitchd`, `snitch-linux-amd64`,
+  `snitch_<version>_amd64.deb` and `snitch-kde_<version>_all.deb`; one loop
+  derives each `.sha256` beside its entry and one existence loop refuses the
+  release while any of the eight is missing. A new package is one more entry.
+- **The KDE package's lintian overrides** (`packaging/kde/lintian-overrides`,
+  in the base's form): `file-in-etc-not-marked-as-conffile` for the autostart
+  entry, with the ruling above as its justification, and the two
+  `uses-no-compression-for-*-tarball` tags every package of this project
+  shares. Those three are the tags lintian 2.144 and 2.129 emit at the error
+  level for this package, and no other.
+- **Tests that pin all this without root**: the `internal/lsm/deb*_test.go`
+  files read the tree scripts and the control files by name (the base's and the
+  KDE package's payload, relations, the absence of a conffile list and of a
+  maintainer script, and in `debpkg_test.go` the package table's two names);
+  `internal/lsm/release_test.go` pins the publish step: exactly eight assets,
+  derived from the one list and all checked before any `gh` call.
 
 ## The distro stratagem: what the smoke proves (R5.3, R5.4)
 
@@ -153,17 +253,22 @@ and then smoked in each distro's own userspace. The mechanism: a Dagger engine
 container cannot run systemd (probes in `research.md`), so the smoke drives
 the host's docker daemon through its socket — the same door on the GHA runner
 and on a docker-ce workstation. The driver container holds only the pinned
-static docker CLI (a transport, never a build tool), the deb under test and
-the assertion scripts; the privileged sibling containers it boots under the
+static docker CLI (a transport, never a build tool), the deb under test (the
+base package's; since desktop-split, 2026-11-29, the KDE package's file and the
+released 1.2.0 deb ride beside it) and the assertion scripts; the privileged sibling containers it boots under the
 host daemon are the actual per-distro smoke containers, systemd as PID 1.
 
-The ten assertion groups (each named in the log; any failure exits non-zero
-naming its group):
+The ten assertion groups as ci-debs shipped them (each named in the log; any
+failure exits non-zero naming its group; since desktop-split, 2026-11-29, there
+are fourteen, numbered to fifteen, with 14 the Hyprland package's and still to
+come, and group 8 changed its place: [the present
+order](#the-packages-since-desktop-split)):
 
 1. conffile-keep over the authored rules — the install-over-authored semantics
    above, proved inside the distro (R4.3, R4.6).
 2. fresh install — after a purge reset, install, configure, payload
-   byte-equality (all 11 files), executable bits, `DPKG_ROOT` empty (R4.3).
+   byte-equality (all 11 files; 10 since desktop-split, 2026-11-29, and the
+   closing line's count comes from the table), executable bits, `DPKG_ROOT` empty (R4.3).
 3. unit verify — `systemd-analyze verify` on both shipped units at their
    installed paths, the distro's own systemd judging.
 4. trial-boot start — see the expected state below.
@@ -178,14 +283,16 @@ naming its group):
    fakedaemon on a private session bus, driven by `scripts/tray-check.sh
    --headless` with its `--bin`/`--fake` flags; registration, initial state,
    hook inactive warning, clean exit under SIGTERM ("as far as a headless
-   container allows").
+   container allows"). Since desktop-split, 2026-11-29, it is no longer a
+   driver line of its own: group 13 runs it inside the sibling after the KDE
+   package's install, the package that ships the files it needs.
 9. boot setting — drop-in and helper modes, captured no-GRUB install message,
    the helper's decision table with fixture files, stub-driven `postinst
    configure` (both working and failing `update-grub` exit 0), `dpkg -r`
    (helper removed, drop-in survives and is inert, stub called), `dpkg -P`
    (drop-in removed), both systemd units enabled after install and disabled after remove and purge.
 10. lintian — see below; it runs in the driver, which is the distro, not in
-    the sibling.
+    the sibling (once per package file since desktop-split, 2026-11-29).
 
 Two expected states are defined, and both are assertion content, not hopes
 (R5.3):
@@ -231,14 +338,18 @@ Lintian (R5.4): the committed threshold is `--profile debian --display-info
 smoke, warnings and info print for the record. Each distro's own lintian
 (forky 2.144, ubuntu 26.04's 2.129; installed by name on purpose — the
 distro's own implementation is the input under test) judges the one published
-deb. The below-threshold policy tags, recorded per R5.4 (this generation of
+deb (since desktop-split, 2026-11-29: each published package file, once each,
+with its own verdict line; the KDE package's three overridden error-class tags
+are listed in [the section above](#the-packages-since-desktop-split)). The below-threshold policy tags, recorded per R5.4 (this generation of
 lintian; re-record on a tool bump):
 
 - `W: file-in-unusual-dir` — `usr/local/sbin/snitchd` (the frozen path, above)
 - `W: no-manual-page` — `usr/bin/snitch` (no manual ships today; lintian
   reports the PATH-directory binary — the unusual-dir tag already covers what
   sits under `/usr/local/sbin`)
-- `I: desktop-entry-lacks-keywords-entry` — `snitch-tray.desktop`
+- `I: desktop-entry-lacks-keywords-entry` — `snitch-tray.desktop` (since
+  desktop-split, 2026-11-29: `snitch-kde`'s file, so the tag belongs to the KDE
+  package's lintian run; the base ships no desktop entry)
 - `I: systemd-service-file-missing-documentation-key` — `snitchd.service`,
   `snitchd-trial-boot.service`
 - (a recorded deviation from expectations: the research-predicted
@@ -318,7 +429,8 @@ draw exactly this line).
 - Consuming repos update their pins deliberately on each release; this
   feature's side of that contract is stable asset names and byte-stable
   construction (following `tui`, six assets publish: the four Go binary/sha256
-  assets plus the deb pair).
+  assets plus the deb pair; since desktop-split, 2026-11-29, eight: the same
+  four plus the two package pairs).
 
 ## Local reproduction (R7.1–R7.3)
 
@@ -342,7 +454,7 @@ satisfies the tag guard; never push it, delete it after):
 ```sh
 dagger call lint-all                                                        # every check, all PASS banners
 dagger call release-build --version=vX.Y.Z --output=dist                    # the Go release artifacts
-dagger call deb --version=vX.Y.Z --output=dist-deb                          # the deb + its sha256
+dagger call deb --version=vX.Y.Z --output=dist-deb                          # the deb + its sha256 (both packages since desktop-split, 2026-11-29)
 dagger call smoke --distro=UBUNTU_2604 --version=vX.Y.Z --docker-socket=/var/run/docker.sock
 dagger call smoke --distro=DEBIAN_FORKY --version=vX.Y.Z --docker-socket=/var/run/docker.sock
 dagger call deb-release --version=vX.Y.Z --docker-socket=/var/run/docker.sock --output=dist-deb   # the release lane in one call
@@ -375,7 +487,8 @@ Why the artifacts are reproducible — every byte-varying input is pinned:
   preserves older ones.
 - the builder is pinned `debian:forky` with `dpkg-deb` 1.23.11 (member
   ordering and ar headers have been dpkg's deterministic path since 1.18.x);
-  the deb is assembled once, in forky, never per distro.
+  the deb is assembled once, in forky, never per distro (each package of the
+  table since desktop-split, 2026-11-29).
 - `-Znone` via `--uniform-compression`: no compression step exists in the
   build at all, so no compressor version can enter the artifact's bytes (the
   two distros carry different liblzma builds; a compressed deb would depend on
@@ -395,7 +508,8 @@ Why the artifacts are reproducible — every byte-varying input is pinned:
 
 Parity in one line: for the same release tag, `release-build`'s `snitchd` and
 `snitch-linux-amd64` are byte-identical to the deb's shipped binaries, and the deb
-packs that same pair — all six published assets are reproducible by construction (R6.1, R7.1).
+packs that same pair — all six published assets are reproducible by construction (R6.1, R7.1);
+since desktop-split, 2026-11-29, all eight, the KDE package's file and sidecar included.
 
 ## CI specifics
 
@@ -419,7 +533,10 @@ packs that same pair — all six published assets are reproducible by constructi
   and the deb pair) prints `missing asset: <path>` and exits 1 before any `gh` runs, then one `gh` step
   (`upload --clobber` over an existing release, `create --verify-tag
   --generate-notes` otherwise) — a reader-side pin never observes a partial
-  release (R6.3).
+  release (R6.3). Since desktop-split, 2026-11-29, the paths come from one list
+  (`published=(...)`: the two binaries and the two packages) whose loop derives
+  each sidecar beside its entry: eight paths, the same existence loop, and a
+  new package is one more entry.
 - The release chain never references CodeQL (R3.4); codeql.yml is a separate
   workflow with its own minimal token permissions.
 

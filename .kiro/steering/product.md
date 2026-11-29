@@ -54,10 +54,14 @@ decision is checked against "can this lock me out again?".
 ## Delivery
 
 Releases ship static Go binaries (consumed by the author's VM-provisioning repo pinned by
-sha256) and a `.deb` package (which configures GRUB hosts for the `bpf` LSM on install and
-removal without enabling systemd units); Nix flake later. Phases are shippable one by one:
+sha256) and `.deb` packages built from one table: `snitch`, the headless base (the daemon, the
+`snitch` command and the units; it configures GRUB hosts for the `bpf` LSM on install and
+removal, enables its units at boot on a fresh install and never starts them), and the
+optional `snitch-kde` for the Plasma tray (two desktop entries, no maintainer script); a
+package for Hyprland follows later; Nix flake later. Phases are shippable one by one:
 enforcement + TUI, domain rules + popups + trace, Velociraptor enrichment, OpenObserve
 batches, fleet rules + packaging.
 
 ---
 _Focus on patterns and purpose, not exhaustive feature lists_
+_updated 2026-11-29 (desktop-split): Delivery names the packages_
