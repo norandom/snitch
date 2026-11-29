@@ -201,7 +201,7 @@ Rules for this spec:
   - _Boundary: cmd/snitchd/owners.go, cmd/snitchd/owners_test.go, cmd/snitchd/counting.go, cmd/snitchd/counters.go, cmd/snitchd/api.go, cmd/snitchd/jobs_split.go, cmd/snitchd/daemon.go (one call), cmd/snitchd/follow.go, cmd/snitchd/ctl_status.go, internal/status/status.go, internal/status/status_split_test.go, internal/api/types.go, examples/api.md, docs/daemon.md, docs/frontends.md (fact line)_
   - _Depends: 2.1_
   - _Requirements: 5.3, 5.4_
-- [ ] 2.4 Every event carries a path
+- [x] 2.4 Every event carries a path
   - Every event of a program outside the rules file carries its path, from the kernel, the
     live process, or a new cache by executable identity; an event with no path at all keeps
     its process name (the kernel's existing no-executable counter already counts these);
@@ -739,3 +739,14 @@ Rules for this spec:
   package would make "no test loads a kernel object" structural; today each test that
   reaches the job list swaps the stub itself. The iterator itself is still unloaded: the
   operator's root check (2.7) is its first load.
+- 2.4: closed with the review's APPROVED on round 1 and the pipeline's lint set green on
+  d701908. Design on record: one resolution (the kernel's path, then `/proc`, then the cache
+  by executable identity, then nothing) feeds the log line, the API event and the learned
+  observation through ONE `/proc` read per event; the cache is a package-level seam
+  (`exePaths`, as the loader of 2.3), bounded at 4096 entries first in first out; the owner
+  job feeds it and names a gone process through it; `Get`/`Put`/`Len` are ready for 3.2's
+  ancestors. Recorded limit (reviewer's decision, stated in the code): a `/proc/<pid>/exe`
+  read is not compared with the event's identity, so an exec or a pid reuse in that window
+  remembers a path under the old identity until its next successful lookup; only the path
+  (and the learned file's derived name, which follows it) can be wrong, never a configured
+  name, a verdict or a counter.
