@@ -1,68 +1,179 @@
-# Handover — desktop-split: increments 1 and 2 written, 3 half done (2026-11-29)
+# Handover — desktop-split, 2026-11-29 (end of session)
 
-State: local `main` at 2faad5c is far ahead of `origin/main` (a6a3758). The spec
-`desktop-split` (`.kiro/specs/desktop-split/`, 52 sub-tasks in 7 increments) is being
-implemented through the kiro-impl loop: one implementer and one independent reviewer per
-sub-task, the pipeline's whole lint set on every commit (from a private clone), a deb-lane
-run for every packaging change, fresh evidence before every tick. 17 of 52 sub-tasks are
-closed; nothing is pushed; pushes, tags and releases are the operator's.
+A clear handover for whoever continues. Read this section top to bottom; the sections below
+it are the earlier handovers, kept for their records.
 
-## Waiting on the operator
+## 1. Where things are
 
-- The root check of task 2.7, on the dev VM. The commits are NOT pushed, so the VM's
-  clone lacks them: copy the bundle first. On chandali: `/tmp/opencode/desktop-split/
-  desktop-split.bundle` (`git bundle create desktop-split.bundle origin/main..main`, sha256
-  16646a52e86c8dd20940c470558d92df051771dc1d8b01e05d0e5297bd17c925; recreate it if /tmp
-  was cleared). On the VM: `cd ~/Source/snitch && git fetch ~/desktop-split.bundle
-  main:refs/heads/desktop-split && sudo scripts/root-checks.sh --at 993cd79`; paste the
-  output into the Implementation Notes of
-  `.kiro/specs/desktop-split/tasks.md`. On success it prints `RESULT owners-check PASS`
-  after `O1 owners iterator loaded`, `O2` (a listener's accepted socket, `inbound`) and `O3`
-  (a connection older than the daemon, `earlier`). This is the FIRST real load of the
-  socket-owner kernel object (`bpf/owners.bpf.c`): everything proven so far is that it
-  compiles under the pinned toolchain and that its relocations resolve.
-- The trace walk in `bpf/snitch.bpf.c` (task 3.1) has never been loaded either; task 3.4
-  extends the same script and will be a second run.
-- Later: the host checks of 7.3 (chandali and a Hyprland host); a go for the inbound byte
-  counter if it is wanted (tasks 6.14-6.16 stay blocked without it).
+- Repository: `/home/mc/Source/snitch` on `chandali` (the workstation; hostname `chandali`,
+  user `mc`). Branch `main`. The dev VM is `debb` (same user), its clone `~/Source/snitch`.
+- `main` IS PUSHED: `origin/main` = local `main` at the commit this file is committed in
+  (the operator asked for the push so the dev VM could run the root check). Nothing is
+  tagged. Release tags are the operator's.
+- The spec: `.kiro/specs/desktop-split/` (`spec.json`, `requirements.md`, `design.md`,
+  `research.md`, `tasks.md`). `tasks.md` is the record of truth: every closed task carries a
+  note under `## Implementation Notes` at its end (decisions, limits, what later tasks must
+  know). Read the notes for a task before working near it.
+- The working tree at the time of writing holds the UNCOMMITTED work of task 3.3 (see 3).
+  Never reset it: treat it as "3.3, round 2 in flight".
 
-## desktop-split: done, decisions, next
+## 2. Done, in one table
 
-- Done: increment 1 (tasks 1.1-1.8): the headless base `snitch` and the Plasma tray
-  `snitch-kde` from one package table; the smoke proves the base alone, the upgrade from
-  1.2.0, the KDE package and the front-end example; eight release assets from one list;
-  `snitch api`, the front-end guide (`docs/frontends.md`), `scripts/frontend-example.sh`,
-  the install docs. A release of increment 1 would be 1.3.0.
-- Done: increment 2 except its root check (2.1-2.6): the socket-owner iterator (its own
-  read-only kernel object, a ninth counter slot), the table's late binding of parked bytes
-  with the origins inbound, earlier and unresolved, the daemon's ten-second owner lookup
-  (inbound versus earlier is an exact join on the socket cookie through the kernel's socket
-  diagnostics), a path on every event through a cache keyed by executable identity, and
-  both clients naming a program by its configured name, its path, or `unidentified` with
-  its process name: no row is titled `unknown`.
-- Done: 3.1 and 3.2: the event record is 472 bytes with eight ancestor slots (the walk runs
-  only inside the reserved record after the verdict; eight CO-RE reads per ancestor; the
-  ring is 2 MiB) and the trace is served on the wire as two optional facts, each ancestor
-  named by the executable identity the kernel read.
+| Increment | Tasks | State |
+|---|---|---|
+| 1. Packages, `snitch api`, front-end guide, install docs | 1.1-1.8 | all closed; the deb lane green on both distributions |
+| 2. Every connection names its program | 2.1-2.6 | closed; 2.7 (root check) written, BLOCKED: its first run found a verifier rejection (see 4) |
+| 3. The process trace | 3.1, 3.2 | closed; 3.3 in flight (uncommitted); 3.4 not started |
+| 4. The terminal question and the Hyprland package | 4.1-4.10 | not started |
+| 5. Tunnel transport | 5.1-5.4 | not started |
+| 6. Location and charts | 6.1-6.13 (6.14-6.16 gated) | not started |
+| 7. Close-out | 7.1-7.3 | not started |
+
+17 of 52 sub-tasks closed. Every closed task was implemented by one implementer subagent,
+reviewed by an independent reviewer subagent (several needed two or three rounds), verified
+by the controller with fresh evidence, passed the pipeline's whole lint set on its commit,
+and only then ticked.
+
+## 3. In flight at the time of writing: task 3.3 (the trace in the terminal UI and the tray)
+
+- Round 1 was REJECTED by the review: the trace displaced the detail pane's `mode` line on
+  the ground that the header repeats the mode, which is untrue at 80 columns (the header
+  cuts the mode text; whole from 97): a traced row in a trial lost the deadline and time
+  left. The controller's decision for round 2: the trace displaces the pane's `rule` line
+  when no rule decided the row (it then reads only `(none)`), else the `mode` line; three
+  new goldens; two more untrue sentences reworded; the absolutes audit rerun.
+- The round-2 rework was dispatched to the implementer and had not reported when this file
+  was written. To continue: `git status --short` and `git diff` show the work (files under
+  `internal/ask`, `internal/tui`, `internal/tray`, `internal/sni`, `docs/tui.md`,
+  `docs/tray.md`, three new goldens in `internal/tui/testdata`). Run the gate (section 6),
+  then a FRESH review against task 3.3's text and the decision above, then commit WITHOUT
+  the tick, run the lint set, tick with a note.
+- The task's boundary is widened in `tasks.md` (the tests beside the listed files,
+  `docs/tui.md`, `docs/tray.md`; `internal/tray/notes.go` stands in for the listed
+  `questions.go`: `noteQuestion` lives there).
+
+## 4. THE URGENT ITEM: the owner iterator is rejected by the kernel's verifier
+
+The operator ran the root check of task 2.7 on the dev VM (kernel 7.2.6+deb14) at 993cd79.
+Everything pre-existing passed. The new step failed at what it exists for:
+
+    snitchd: owners iterator unavailable: assign values: field OwnerOfFile: program
+    owner_of_file: load program: permission denied: 10: (0f) r3 += r1: R3 pointer
+    arithmetic on ptr_or_null_ prohibited, null-check it first
+
+The daemon behaved as designed (one log line, the `owners` counters section unavailable
+with the reason, nothing else touched, the daemon ended on its own). The defect is in
+`bpf/owners.bpf.c` (task 2.1), which had never been loaded. Diagnosis, from
+`llvm-objdump -d -r -j iter/task_file internal/bpf/owners_x86_bpfel.o`:
+
+    0: r2 = *(u64 *)(r1 + 0x8)     ; ctx->task          1: if r2 == 0 goto exit
+    2: r2 = *(u64 *)(r1 + 0x18)    ; ctx->file          3: if r2 == 0 goto exit
+    5: r6 = *(u64 *)(r1 + 0x18)    ; ctx->file RELOADED: a fresh ptr_or_null the check
+    ...                            ;   at 3 never refined
+   10: r3 += r1                    ; R3 pointer arithmetic on ptr_or_null_  <- the verifier
+
+The source reads `ctx->file` twice (in `if (!ctx->task || !ctx->file)` and in
+`socket_of(ctx->file)`) and `ctx->task` likewise later; clang rematerialised the loads.
+In an iterator context both fields are PTR_TO_BTF_ID_OR_NULL.
+
+The fix (a follow-up to task 2.1, NOT yet made; queue it BEFORE 3.4 and before any further
+kernel work):
+1. In `owner_of_file`: load `ctx->task` and `ctx->file` ONCE into locals, null-check the
+   locals, hide each from the optimizer after the check (`asm volatile("" : "+r"(task));`,
+   the kernel's OPTIMIZER_HIDE_VAR idiom) and use only the locals afterwards.
+2. Prove it in the disassembly of the regenerated object: each context field is loaded
+   exactly once; the arithmetic happens only on registers derived from the checked loads.
+   Regenerate with `scripts/bindings-regen.sh --docker --write`; `--docker --check` identical;
+   the ABI tests (`internal/bpf/owners_abi_test.go`) stay green.
+3. The real proof is a load: after the fix is committed and pushed, the operator runs the
+   root check again (the command is in 5).
+4. With it, two diagnostics so a next failure is legible: the daemon's one log line should
+   print the verifier's FULL log on a load failure (cilium/ebpf's `VerifierError` carries
+   `Log []string`; the run printed "(15 line(s) omitted)"); and when O1 fails the step
+   should keep reading until two lookup passes ran, so the run also shows whether any cookie
+   was parked at all.
+5. OPEN, undetermined by the run: whether the cgroup egress hook (`count_egress`) counts
+   loopback traffic on the VM. `owner_miss` read 0 and no row existed, but the step stopped
+   at O1 before the second ten-second pass could book anything, so that is not evidence.
+   `count_egress` filters nothing by device. The step's whole method (a same-host listener
+   and a pre-daemon connection, both on loopback) depends on it; the evidence to add is the
+   second client's own row (program python3, destination 127.0.0.1:PORT): `bytesSent` above
+   zero means loopback egress is counted.
+6. The trace walk in `bpf/snitch.bpf.c` (task 3.1) has NEVER been loaded either. It has the
+   same shape of risk (it reads the hook's own task, a trusted pointer there, not an
+   iterator context). Task 3.4 extends the root check for it: check its disassembly for the
+   same pattern before asking the operator to run.
+
+## 5. Waiting on the operator
+
+- After the iterator fix is pushed: on the dev VM
+  `cd ~/Source/snitch && git pull && sudo scripts/root-checks.sh --at <the fix's commit>`;
+  paste the output into `## Implementation Notes` of `tasks.md` (2.7 stays `_Blocked:` until
+  it passes). The first run's full result is recorded there.
+- Later: the trace's root check (3.4); the host checks of 7.3 (chandali and a Hyprland
+  host); a go for the inbound byte counter if it is wanted (6.14-6.16 stay blocked).
 - Operator decisions on record (2026-11-28 and 29): the plan was approved as written after
   six review rounds; the inbound byte counter stays gated; the KDE autostart entry is a
   REGULAR FILE and `snitch-kde` ships no maintainer script.
-- In progress: 3.3 (the trace in the terminal UI's detail pane and the tray's
-  notification), then 3.4 (the trace's root-check step), then increment 4 (the terminal
-  question: `snitch watch`, `snitch ask`, temporary rules, the Hyprland package).
-- Controller notes: the scratch tag for lane runs is `v1.3.0-split` (above 1.2.0 for the
-  upgrade group and above 1.3.0 for the KDE package's `Breaks`); the smoke's fetch of the
-  1.2.0 deb is bounded and retried; the engine's image resolver times out now and then (the
-  runners retry on that signature alone); the private clone and the controller's scripts
-  live under `/tmp/opencode/desktop-split/` (recreate them from the notes if the machine
-  reboots: they are not in the repository). Binding since this session: the pipeline's lint
-  set on every commit (it caught an unchecked error task 1.6 had shipped); no test uses a
-  fixed sleep as a wait; a goroutine test is proven under load at `-cpu 1,2 -race` and shown
-  to report a planted race (a fix of a test of task 2.3 once passed 40 of 40 while blind);
-  added text is audited for absolutes the code does not guarantee (task 3.2 shipped two).
-- Open for the close-out (7.1, 7.2): a `TestMain` in `cmd/snitchd` with a failing loader
-  stub; five pipeline comments still say "eight-check lint contract"; the package doc of
-  `internal/ask/question.go` lists neither `label.go` nor `trace.go`.
+
+## 6. How the work is run (binding; each rule came from a defect the plain checks missed)
+
+- One sub-task per iteration: an implementer subagent (a fresh context, briefed with the
+  task text, the spec sections, the boundary and the rules) reports a `## Status Report`;
+  a FRESH reviewer subagent applies the `kiro-review` protocol to the real diff and returns
+  a `## Review Verdict`; the controller gathers its own fresh evidence; commit WITHOUT the
+  tick; run the pipeline's lint set on the commit; tick with a note. A REJECTED review goes
+  back to the same implementer with the findings; a second rejection goes to a third round
+  or a `kiro-debug` subagent.
+- The protocols the subagents read are under `/tmp/opencode/desktop-split/`:
+  `impl-protocol.md` and `review-protocol.md` (recreate them from this section if `/tmp`
+  was cleared; they are not in the repository). A dispatch names the protocol file, the
+  task, the boundary and the task-specific facts. Briefs state REQUIREMENTS and leave the
+  details to the implementer, marked as overridable with evidence: twice a detail fixed by
+  the controller's brief was the thing the review overturned (the naming order in 3.2, the
+  pane line in 3.3).
+- Runners, same directory: `lintclone.sh <sha> <log>` (the pipeline's whole lint set on one
+  commit from a private clone: `dagger call lint-all`, fmt, go, shellcheck, actionlint,
+  golangci, cppcheck and the bindings check; retries only on the engine's image-resolver
+  timeout), `smoke2.sh <sha> <out> <log>` (the deb lane, `deb-release`, both distributions,
+  under a scratch tag `v1.3.0-split` that is deleted afterwards: it must sort above 1.2.0
+  for the upgrade group and above 1.3.0 for the KDE package's `Breaks`), `repro2.sh <out>
+  <version>` (a second, cache-free assembly of the packages, compared byte for byte),
+  `check_tasks.py` (the plan's numbering, `Depends` edges and requirement coverage), the
+  private clone in `clone/`, the golangci cache, and the implementers' harness directories.
+  Recreate them if lost: each is a short shell script described by this paragraph.
+- The canonical gate for a Go change: `gofmt -l .` (nothing), `go vet ./...` and
+  `go vet -tags root ./...`, `sh scripts/caps.sh` (functions <= 40 lines, files <= 300,
+  cyclomatic <= 10, tests included), `go test -count=1 -race` on the touched packages, the
+  whole tree `go test -count=1 ./...`, and golangci-lint from the pinned image (the command
+  is in `impl-protocol.md` step 4). Kernel changes also: `scripts/bindings-regen.sh --docker
+  --check` identical, the object compared by disassembly, and no line added before the
+  verdict in `bpf/snitch.bpf.c`.
+- Tests: a test never uses a fixed sleep as a wait for a condition; a test that starts
+  goroutines is proven under load at `-cpu 1,2 -race` with a fuzzer running, AND shown to
+  report a planted race (a "fix" of a test of task 2.3 once passed 40 of 40 because the
+  handshake had blinded it).
+- Added text (documents, the API reference, doc comments) is audited for absolutes the code
+  does not guarantee (`always|never|at most|exactly|every|only`), and costs are stated as
+  the code incurs them (tasks 3.2 and 3.3 each shipped untrue sentences).
+- Commits: selective `git add` of the task's files, as
+  `git -c user.name=marius -c user.email=wishinet@gmail.com commit`, message
+  `feat(desktop-split): ... (task X.Y)`; `fix(...)`, `test(...)`, `docs(...)` for the
+  others. Pushes only when the operator asks.
+- Known flake, pre-existing: `internal/api TestEmitNeverBlocks` under load.
+
+## 7. Queued small items (none blocks)
+
+- For 7.1/7.2: a `TestMain` in `cmd/snitchd` that makes the iterator loader a failing stub
+  for the whole package (today each test that reaches the job list swaps the stub itself);
+  five pipeline comments still say "eight-check lint contract" (seven checks exist); the
+  package doc of `internal/ask/question.go` lists neither `label.go` nor `trace.go`; the two
+  "not loaded yet" comments in `bpf/snitch.bpf.c` once 3.4 passes.
+- For 4.4 (the popup): a terminal must wrap `ask.Label` and every process name in
+  `clean.Text`; the popup renders the trace through the shared rendering of 3.3.
+- For 4.9 (the Hyprland package): it edits the pins that count packages and assets
+  (`internal/lsm/release_test.go`, `debpkg_test.go`, `debkde_test.go`), adds smoke group 14,
+  and the smoke's group count is then fifteen.
 
 ## Earlier handover: v1.0.0 shipped (2026-11-26), last updated 2026-11-28
 

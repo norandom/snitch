@@ -829,3 +829,29 @@ Rules for this spec:
   was amended (1560b0a: the trace lists ancestors only). A row carries the trace of its most
   recent event that has one, so a row's trace can be newer than the last event line a client
   received. For 4.4: the popup renders the trace through the shared rendering of 3.3.
+- 2.7, FIRST REAL RUN (operator, dev VM `debb`, kernel 7.2.6+deb14, 2026-11-29, commit
+  993cd79, `rc=1`): every pre-existing root check passed (DNS root tests 58/58; `RESULT
+  api-check PASS`, 0 failed steps; `RESULT monitor-run exit 0`: the daemon ended on its own).
+  The owners step ran end to end (A0, A1, A3 PASS; the earlier client and both connections
+  alive throughout; nothing left behind) and FAILED at what it exists for: the kernel
+  verifier REJECTED the socket-owner iterator of 2.1 at its first load:
+  `owners iterator unavailable: assign values: field OwnerOfFile: program owner_of_file:
+  load program: permission denied: 10: (0f) r3 += r1: R3 pointer arithmetic on ptr_or_null_
+  prohibited, null-check it first`. The daemon behaved as designed: one log line, the
+  `owners` section unavailable with the reason, everything else untouched. Diagnosis from
+  the object (`llvm-objdump` of `iter/task_file`): instruction 0 loads `ctx->task` and 1
+  null-checks it; 2 loads `ctx->file` and 3 null-checks it; but 5 RELOADS `ctx->file` from
+  the context (a fresh ptr_or_null the check never refined) and 10 does `r3 += r1` on it for
+  the `f_inode` read; `ctx->task` is used the same way later. In the iterator context both
+  fields are PTR_TO_BTF_ID_OR_NULL: the source reads `ctx->file` twice (in the check and in
+  `socket_of(ctx->file)`) and clang rematerialised the second load. Fix (a 2.1 follow-up,
+  not yet made): load `ctx->task` and `ctx->file` once into locals, null-check the locals,
+  hide them from the optimizer after the check (`asm volatile("" : "+r"(x))`, the kernel's
+  OPTIMIZER_HIDE_VAR idiom) and use only the locals; prove in the disassembly that each
+  context field is loaded exactly once; regenerate the bindings; then a second run of this
+  task. Also recommended with it: the daemon's one log line prints the verifier's FULL log
+  on a load failure (cilium/ebpf's `VerifierError.Log`; the run showed "(15 line(s)
+  omitted)"), and the step keeps reading until two lookup passes ran when O1 fails. OPEN,
+  undetermined by this run: whether the cgroup egress hook counts loopback traffic on the
+  VM (owner_miss read 0 and no row existed because the step stopped at O1 before the second
+  pass could book anything; `count_egress` filters nothing by device).
