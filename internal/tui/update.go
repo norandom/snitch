@@ -78,6 +78,9 @@ func onPaste(m Model, p Paste) Model {
 
 func onResize(m Model, r Resize) Model {
 	m.size = termSize(r)
+	if idx := rowIndex(m.rows, m.cursor); idx >= 0 {
+		m.top = clampTop(m.top, idx, len(m.rows), m.pageSize())
+	}
 	return m
 }
 

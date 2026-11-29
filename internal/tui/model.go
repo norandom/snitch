@@ -132,6 +132,7 @@ type Model struct {
 	cursor      table.RowID
 	top         int
 	graph       bool
+	graphOff    int
 	search      *string
 	confirm     *confirmState
 	armed       table.RowID

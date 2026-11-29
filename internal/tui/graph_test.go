@@ -181,7 +181,12 @@ func TestGraphTopTenAndWideResize(t *testing.T) {
 	m := overviewModel(t, t0, opts, st, nil, nil, entries)
 	m, _ = Update(m, Resize{W: 120, H: 30}, t0)
 	got := flattenScreen(Render(m, t0))
-	assertContainsAll(t, got, "78K sent by 12 programs", "progl", "progc")
+	assertContainsAll(t, got, "78K sent by 12 programs", "progl")
+	// The ten sources are 19 lines, more than the 17 a 30-line terminal holds: the tenth is
+	// reached by scrolling (graph_scroll.go), and the eleventh and twelfth are not drawn.
+	m, _ = pressKey(m, "end", t0.Add(time.Second))
+	got += "\n" + flattenScreen(Render(m, t0.Add(time.Second)))
+	assertContainsAll(t, got, "progc")
 	if strings.Contains(got, "proga") || strings.Contains(got, "progb") {
 		t.Fatalf("graph showed more than top 10 programs:\n%s", got)
 	}

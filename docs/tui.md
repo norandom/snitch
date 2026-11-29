@@ -29,7 +29,7 @@ Common flags:
 
 | Key | Where | Action |
 |---|---|---|
-| `up`, `down`, `pgup`, `pgdown`, `home`, `end` | overview | Move cursor by one row, one page, or to first/last row |
+| `up`, `down`, `pgup`, `pgdown`, `home`, `end` | overview, graph | Overview: move cursor by one row, one page, or to first/last row. Graph: scroll its source and destination lines by one line, one page, or to the first/last line (only when they do not fit the terminal; the line under them then reads `lines A-B of N`) |
 | `enter`, `right`, `l` | overview | Open a closed row one level |
 | `left`, `h` | overview | Close an open row, or move to its parent row |
 | `x`, `space` | overview | Block or unblock the selected program, host, `IP Addresses` group, or address via overlay rules (protected programs require a second `x` or `space` after the warning; any other key disarms) |

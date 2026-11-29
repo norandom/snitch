@@ -34,12 +34,12 @@ type keyEntry struct {
 }
 
 var keyTable = []keyEntry{
-	{name: "up", where: whereOverview, handle: onMove},
-	{name: "down", where: whereOverview, handle: onMove},
-	{name: "pgup", where: whereOverview, handle: onMove},
-	{name: "pgdown", where: whereOverview, handle: onMove},
-	{name: "home", where: whereOverview, handle: onMove},
-	{name: "end", where: whereOverview, handle: onMove},
+	{name: "up", where: whereBoth, handle: onMoveOrScroll},
+	{name: "down", where: whereBoth, handle: onMoveOrScroll},
+	{name: "pgup", where: whereBoth, handle: onMoveOrScroll},
+	{name: "pgdown", where: whereBoth, handle: onMoveOrScroll},
+	{name: "home", where: whereBoth, handle: onMoveOrScroll},
+	{name: "end", where: whereBoth, handle: onMoveOrScroll},
 	{name: "enter", where: whereOverview, handle: onOpen},
 	{name: "right", where: whereOverview, handle: onOpen},
 	{name: "l", where: whereOverview, handle: onOpen},

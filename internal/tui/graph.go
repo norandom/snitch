@@ -34,6 +34,7 @@ func toggleGraph(m Model, now time.Time) Model {
 	m.graph = !m.graph
 	m.armed = ""
 	if m.graph {
+		m.graphOff = 0
 		return recomputeFlows(m, now)
 	}
 	if m.dirty {
@@ -97,8 +98,7 @@ func graphBody(m Model, w int) []Line {
 	case len(flows) == 0:
 		lines = append(lines, Line{{Text: clean.Const(" collecting ... (nothing sent in this time window yet)"), Style: Dim}}, Line{})
 	default:
-		lines = append(lines, renderFlows(flows, w)...)
-		lines = append(lines, Line{})
+		lines = append(lines, graphWindow(m, renderFlows(flows, w))...)
 	}
 	return lines
 }
