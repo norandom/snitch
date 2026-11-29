@@ -4,7 +4,7 @@ package bpf
 // -isystem makes vmlinux.h (generated, included as <vmlinux.h>) a system header, so the
 // extended set and -Werror judge only authored lines; authored headers are included with
 // quotes and stay user headers.
-//go:generate go tool bpf2go -cc clang -cflags "-O2 -g -Wall -Werror -Wno-missing-declarations -Wextra -Wshadow -Wvla -Wundef -Wpointer-arith -Wimplicit-fallthrough -Wstrict-prototypes -Wnull-dereference -Wconversion" -target amd64 -type event -type rule_key -type exe_key -type control_state -type rule_val -type byte_count Snitch ../../bpf/snitch.bpf.c -- -isystem ../../bpf
+//go:generate go tool bpf2go -cc clang -cflags "-O2 -g -Wall -Werror -Wno-missing-declarations -Wextra -Wshadow -Wvla -Wundef -Wpointer-arith -Wimplicit-fallthrough -Wstrict-prototypes -Wnull-dereference -Wconversion" -target amd64 -type event -type trace_slot -type rule_key -type exe_key -type control_state -type rule_val -type byte_count Snitch ../../bpf/snitch.bpf.c -- -isystem ../../bpf
 
 // The socket-owner iterator (desktop-split 5.4) is its own object, loaded and attached by the
 // daemon apart from the egress program. The same cflags as Snitch; -type owner is the record

@@ -45,6 +45,9 @@ func FuzzDecodeEvent(f *testing.F) {
 	f.Add(valid[:eventSize-1])
 	f.Add(valid)
 	f.Add(rawOf(fullEvent(), 0))
+	// a full trace that was cut, and a length beyond the eight slots that exist
+	f.Add(rawOf(traced(8, true), 0))
+	f.Add(rawOf(traced(255, true), 0))
 	f.Add([]byte{})
 	snap := fuzzSnap(f)
 	exe := func(uint32) string { return "/proc/exe" }
@@ -82,6 +85,27 @@ func checkEventAccessors(t *testing.T, e *snitchbpf.SnitchEvent) {
 		t.Fatal("empty verdict or protocol name")
 	}
 	_ = destination(e)
+	checkTraceOf(t, e)
+}
+
+// checkTraceOf: whatever a record says, the trace is at most the slots that exist and exactly
+// as long as the length says while that is within them, and every step is its slot's values.
+func checkTraceOf(t *testing.T, e *snitchbpf.SnitchEvent) {
+	t.Helper()
+	want := min(int(e.TraceLen), traceDepth)
+	steps := traceOf(e)
+	if len(steps) != want {
+		t.Fatalf("traceOf returned %d steps for trace_len %d, want %d", len(steps), e.TraceLen, want)
+	}
+	for i, s := range steps {
+		slot := e.Trace[i]
+		if s != (traceStep{Pid: slot.Pid, ExeIno: slot.ExeIno, ExeDev: slot.ExeDev}) {
+			t.Fatalf("step %d is %+v, the record's slot is %+v", i, s, slot)
+		}
+	}
+	if traceCutOf(e) != (e.TraceCut != 0) {
+		t.Fatalf("traceCutOf %v for trace_cut %d", traceCutOf(e), e.TraceCut)
+	}
 }
 
 // checkCString: a C string accessor stays within its array and stops before any NUL.

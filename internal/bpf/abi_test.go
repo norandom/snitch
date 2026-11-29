@@ -73,6 +73,7 @@ func TestABIStructSizes(t *testing.T) {
 			{"rule_val", unsafe.Sizeof(bpf.SnitchRuleVal{})},
 			{"rule_val", unsafe.Sizeof(rules.RuleVal{})},
 			{"byte_count", unsafe.Sizeof(bpf.SnitchByteCount{})},
+			{"trace_slot", unsafe.Sizeof(bpf.SnitchTraceSlot{})},
 		}},
 		{dnsSpec, []structCase{
 			{"dns_answer_record", unsafe.Sizeof(bpf.DnsDnsAnswerRecord{})},
@@ -158,6 +159,101 @@ func TestABIHandMirrors(t *testing.T) {
 	}
 	for _, c := range cases {
 		if err := sizeMismatch(c.name, c.unit, uintptr(c.kernel), uintptr(c.hand)); err != nil {
+			t.Error(err)
+		}
+	}
+}
+
+// The trace on struct event (desktop-split 6.1) as bpf/snitch.bpf.c pins it: eight 16-byte
+// ancestor slots from the end of path, then the length and the cut flag. The daemon's decoder
+// reads these offsets from a record, so the numbers are written here too, not only in the C.
+const (
+	eventBytes          = 472
+	eventTraceOffset    = 336
+	eventTraceLenOffset = 464
+	eventTraceCutOffset = 465
+	eventPadOffset      = 466
+	traceSlotBytes      = 16
+	tracePidOffset      = 0
+	traceDevOffset      = 4
+	traceInoOffset      = 8
+	traceDepth          = 8
+)
+
+// btfLayout is a struct's size and members as the kernel programs' object states them.
+func btfLayout(t *testing.T, spec *ebpf.CollectionSpec, name string) (uintptr, map[string]btf.Member) {
+	t.Helper()
+	var s *btf.Struct
+	if err := spec.Types.TypeByName(name, &s); err != nil {
+		t.Fatalf("struct %s: %v", name, err)
+	}
+	members := make(map[string]btf.Member, len(s.Members))
+	for _, m := range s.Members {
+		members[m.Name] = m
+	}
+	return uintptr(s.Size), members
+}
+
+// memberOffset is a member's byte offset; an absent member reads 0, so a missing field fails
+// the contract check below instead of panicking.
+func memberOffset(members map[string]btf.Member, name string) uintptr {
+	return uintptr(members[name].Offset / 8)
+}
+
+// Both sides of the record: the kernel's BTF and the daemon's Go view, each against the
+// contract's numbers.
+func TestABIEventTraceLayout(t *testing.T) {
+	snitch, _ := loadSpecs(t)
+	size, members := btfLayout(t, snitch, "event")
+	var e bpf.SnitchEvent
+	for _, err := range []error{
+		layoutError("sizeof(struct event) in the kernel's BTF", size, eventBytes),
+		layoutError("sizeof(struct event) in the daemon's Go view", unsafe.Sizeof(e), eventBytes),
+		layoutError("offsetof(struct event, trace) in the kernel's BTF", memberOffset(members, "trace"), eventTraceOffset),
+		layoutError("offsetof(struct event, trace) in the daemon's Go view", unsafe.Offsetof(e.Trace), eventTraceOffset),
+		layoutError("offsetof(struct event, trace_len) in the kernel's BTF", memberOffset(members, "trace_len"), eventTraceLenOffset),
+		layoutError("offsetof(struct event, trace_len) in the daemon's Go view", unsafe.Offsetof(e.TraceLen), eventTraceLenOffset),
+		layoutError("offsetof(struct event, trace_cut) in the kernel's BTF", memberOffset(members, "trace_cut"), eventTraceCutOffset),
+		layoutError("offsetof(struct event, trace_cut) in the daemon's Go view", unsafe.Offsetof(e.TraceCut), eventTraceCutOffset),
+		layoutError("offsetof(struct event, pad) in the kernel's BTF", memberOffset(members, "pad"), eventPadOffset),
+		layoutError("offsetof(struct event, pad) in the daemon's Go view", unsafe.Offsetof(e.Pad), eventPadOffset),
+	} {
+		if err != nil {
+			t.Error(err)
+		}
+	}
+}
+
+// struct trace_slot is one ancestor inside the eight, and the array's length is the trace's
+// fixed depth: the daemon clamps a record's length to it.
+func TestABITraceSlotLayout(t *testing.T) {
+	snitch, _ := loadSpecs(t)
+	size, members := btfLayout(t, snitch, "trace_slot")
+	var slot bpf.SnitchTraceSlot
+	for _, err := range []error{
+		layoutError("sizeof(struct trace_slot) in the kernel's BTF", size, traceSlotBytes),
+		layoutError("sizeof(struct trace_slot) in the daemon's Go view", unsafe.Sizeof(slot), traceSlotBytes),
+		layoutError("offsetof(struct trace_slot, pid) in the kernel's BTF", memberOffset(members, "pid"), tracePidOffset),
+		layoutError("offsetof(struct trace_slot, pid) in the daemon's Go view", unsafe.Offsetof(slot.Pid), tracePidOffset),
+		layoutError("offsetof(struct trace_slot, exe_dev) in the kernel's BTF", memberOffset(members, "exe_dev"), traceDevOffset),
+		layoutError("offsetof(struct trace_slot, exe_dev) in the daemon's Go view", unsafe.Offsetof(slot.ExeDev), traceDevOffset),
+		layoutError("offsetof(struct trace_slot, exe_ino) in the kernel's BTF", memberOffset(members, "exe_ino"), traceInoOffset),
+		layoutError("offsetof(struct trace_slot, exe_ino) in the daemon's Go view", unsafe.Offsetof(slot.ExeIno), traceInoOffset),
+	} {
+		if err != nil {
+			t.Error(err)
+		}
+	}
+	_, event := btfLayout(t, snitch, "event")
+	arr, ok := event["trace"].Type.(*btf.Array)
+	if !ok {
+		t.Fatalf("struct event.trace is a %T in the kernel's BTF, want an array of trace_slot", event["trace"].Type)
+	}
+	for _, err := range []error{
+		layoutError("the elements of struct event.trace in the kernel's BTF", uintptr(arr.Nelems), traceDepth),
+		layoutError("the elements of struct event.trace in the daemon's Go view", uintptr(len(bpf.SnitchEvent{}.Trace)), traceDepth),
+	} {
+		if err != nil {
 			t.Error(err)
 		}
 	}

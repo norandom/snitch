@@ -48,6 +48,40 @@ func pathOf(e *snitchbpf.SnitchEvent) string { return cstring(e.Path[:]) }
 
 func commOf(e *snitchbpf.SnitchEvent) string { return cstring(e.Comm[:]) }
 
+// traceDepth is the trace's fixed depth (TRACE_DEPTH in bpf/snitch.bpf.c): the ancestor slots
+// a record has.
+const traceDepth = len(snitchbpf.SnitchEvent{}.Trace)
+
+// traceStep is one ancestor of the connecting process as the kernel recorded it at the moment
+// of the decision: its process id and the identity of its executable, the programs map's key.
+// Raw on purpose; naming an ancestor is a later step of the daemon.
+type traceStep struct {
+	Pid    uint32
+	ExeIno uint64
+	ExeDev uint32
+}
+
+// traceOf is the trace's slots the kernel filled, nearest ancestor first, or nil without a
+// trace. The record is input: a length beyond the slots that exist is clamped to them, so a
+// fuzzed record (or one of a later kernel with a deeper trace) never reads past the array. The
+// slots past the length are not returned: they are stale ring buffer memory.
+func traceOf(e *snitchbpf.SnitchEvent) []traceStep {
+	n := min(int(e.TraceLen), traceDepth)
+	if n == 0 {
+		return nil
+	}
+	steps := make([]traceStep, n)
+	for i := range steps {
+		s := &e.Trace[i]
+		steps[i] = traceStep{Pid: s.Pid, ExeIno: s.ExeIno, ExeDev: s.ExeDev}
+	}
+	return steps
+}
+
+// traceCutOf says the chain of ancestors goes on above the last slot: the kernel stopped at the
+// trace's fixed depth (6.3). The kernel writes 0 or 1 into the flag.
+func traceCutOf(e *snitchbpf.SnitchEvent) bool { return e.TraceCut != 0 }
+
 func hookName(e *snitchbpf.SnitchEvent) string {
 	if e.Hook == hookSendmsg {
 		return "sendmsg"

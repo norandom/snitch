@@ -7,6 +7,12 @@
 //   rules        (program + destination prefix + proto/port -> allow/deny)
 //   default      (monitor: allow and report; enforce: deny and report)
 // Egress only: nothing here looks at accept() or inbound traffic.
+//
+// The process trace on each event (fill_trace, desktop-split 6.1) informs only: it runs after
+// the verdict is fixed and only on a reserved record, and no rule and no verdict reads it. It
+// is not verified on a kernel yet: compiling under -Werror proves the source and the ABI test
+// the object's BTF; the verifier is the first gate, and the first load is the operator's root
+// check of task 3.4.
 #include <vmlinux.h>
 #include <bpf/bpf_helpers.h>
 #include <bpf/bpf_tracing.h>
@@ -36,6 +42,19 @@ enum verdict {
 
 char LICENSE[] SEC("license") = "GPL";
 
+// One ancestor of the connecting process (the trace, desktop-split 6.1): its process id and
+// the identity of its executable, the two numbers the programs map is keyed by. 16 bytes, a
+// layout the daemon's decoder reads.
+struct trace_slot {
+	__u32 pid;      // the ancestor's process id (tgid)
+	__u32 exe_dev;  // executable's superblock device, the dev of exe_key and event
+	__u64 exe_ino;  // executable's inode number; both 0 for a task without an executable file
+};
+
+// The trace's fixed depth: the ancestors one event records at most (documented, 6.1), and the
+// loop bound of fill_trace().
+#define TRACE_DEPTH 8
+
 struct event {
 	__u32 pid;
 	__u32 ppid;
@@ -52,6 +71,10 @@ struct event {
 	__u32 rule;        // id of the rule that decided, 0 = none
 	__u64 cookie;      // socket cookie: joins the decision with the bytes counted on egress
 	char  path[256];   // exe path (bpf_d_path): only for unknown programs or with WANT_PATH
+	struct trace_slot trace[TRACE_DEPTH]; // the ancestors, nearest first (fill_trace); all 0 without a trace
+	__u8  trace_len;   // slots of trace the kernel filled, 0..TRACE_DEPTH
+	__u8  trace_cut;   // 1: the chain goes on above the last slot (6.3)
+	__u8  pad[6];      // zero: the reserve does not clear a record, fill_trace writes every byte
 };
 
 struct exe_key {
@@ -77,7 +100,7 @@ struct byte_count {
 
 // The daemon's view (bpf2go mirrors these in Go): a change here means regenerating the
 // bindings and updating the Go side with it.
-CONTRACT_SIZE(struct event, 336);
+CONTRACT_SIZE(struct event, 472);
 CONTRACT_OFFSET(struct event, pid, 0);
 CONTRACT_OFFSET(struct event, ppid, 4);
 CONTRACT_OFFSET(struct event, exe_ino, 8);
@@ -93,6 +116,15 @@ CONTRACT_OFFSET(struct event, comm, 46);
 CONTRACT_OFFSET(struct event, rule, 64);
 CONTRACT_OFFSET(struct event, cookie, 72);
 CONTRACT_OFFSET(struct event, path, 80);
+CONTRACT_OFFSET(struct event, trace, 336);
+CONTRACT_OFFSET(struct event, trace_len, 464);
+CONTRACT_OFFSET(struct event, trace_cut, 465);
+CONTRACT_OFFSET(struct event, pad, 466);
+
+CONTRACT_SIZE(struct trace_slot, 16);
+CONTRACT_OFFSET(struct trace_slot, pid, 0);
+CONTRACT_OFFSET(struct trace_slot, exe_dev, 4);
+CONTRACT_OFFSET(struct trace_slot, exe_ino, 8);
 
 CONTRACT_SIZE(struct exe_key, 16);
 CONTRACT_OFFSET(struct exe_key, ino, 0);
@@ -110,15 +142,19 @@ CONTRACT_OFFSET(struct byte_count, pkts, 8);
 CONTRACT_OFFSET(struct byte_count, last_ns, 16);
 
 const struct event *unused_event __attribute__((unused));
+const struct trace_slot *unused_trace_slot __attribute__((unused));
 const struct byte_count *unused_byte_count __attribute__((unused));
 const struct rule_key *unused_rule_key __attribute__((unused));
 const struct exe_key *unused_exe_key __attribute__((unused));
 const struct control_state *unused_control __attribute__((unused));
 const struct rule_val *unused_rule_val __attribute__((unused));
 
+// 2 MiB, about 4400 records. Doubled with the trace (the record grew from 336 to 472 bytes,
+// desktop-split 6.1): before, 1 MiB held about 3100 of the shorter records. The larger ring is
+// what keeps events from being lost more often than before under the same load (5.5).
 struct {
 	__uint(type, BPF_MAP_TYPE_RINGBUF);
-	__uint(max_entries, 1 << 20);
+	__uint(max_entries, 1 << 21);
 } events SEC(".maps");
 
 struct {
@@ -248,6 +284,121 @@ static __always_inline struct rule_val *lookup(__u32 program, __u8 family, __u8 
 	return NULL;
 }
 
+// read_exe reads an ancestor's executable identity into *ino and *dev: task -> mm -> exe_file,
+// then the file's inode once, for its inode number and its superblock's device (the walk the
+// egress program and the owners iterator read). Zeros for a task without an executable file
+// (a kernel thread, a task between two executables). Returns nonzero for a failed read; the
+// caller then ends the walk before the slot is counted.
+static __always_inline int read_exe(struct task_struct *task, __u64 *ino, __u32 *dev)
+{
+	// Each pointer is written by its read and used only once that read succeeded: a failed
+	// read leaves it untouched, and the return comes before any use.
+	struct mm_struct *mm;
+	struct file *exe;
+	struct inode *inode;
+	struct super_block *sb;
+	long err;
+	*ino = 0;
+	*dev = 0;
+	err = BPF_CORE_READ_INTO(&mm, task, mm);
+	if (err)
+		return 1;
+	if (!mm)
+		return 0;
+	err = BPF_CORE_READ_INTO(&exe, mm, exe_file);
+	if (err)
+		return 1;
+	if (!exe)
+		return 0;
+	// f_inode once, for both numbers: the walk runs on the connect path of every event
+	err = BPF_CORE_READ_INTO(&inode, exe, f_inode);
+	if (err)
+		return 1;
+	err = BPF_CORE_READ_INTO(ino, inode, i_ino);
+	if (err)
+		return 1;
+	err = BPF_CORE_READ_INTO(&sb, inode, i_sb);
+	if (err)
+		return 1;
+	err = BPF_CORE_READ_INTO(dev, sb, s_dev);
+	return err != 0;
+}
+
+// fill_trace writes the trace onto a RESERVED event record: the ancestors of the connecting
+// task's process, nearest first, from the task's group leader up real_parent, at most
+// TRACE_DEPTH of them, each with its executable's identity. It informs the daemon only (6.5):
+// decide() calls it once, after the verdict is fixed, it returns nothing, and nothing on the
+// verdict path reads what it writes.
+//
+// Lock-free by design. Every read is a probe read (BPF_CORE_READ_INTO), which takes no lock
+// and no reference, and a pointer read from kernel memory serves only as the address of the
+// next probe read: it is never dereferenced. The walk is therefore racy (a task that execs or
+// exits mid-walk gives the previous or the next executable, or zeros) but fault-safe: a failed
+// read ends the walk with the slots filled so far, and a walk that cannot start leaves
+// trace_len 0. The event is then delivered without a trace (6.6), with the verdict computed
+// before. The chain ends at the idle task and at init, which are their own parents: the walk
+// stops on pid 0 or 1 and on a parent that is the node itself, so it cannot turn around there.
+//
+// What the verifier is asked to accept, by reasoning only (this program has not been loaded
+// with the trace: no root here, and the first load is the operator's root check of task 3.4):
+//   - a loop with a constant bound, TRACE_DEPTH + 1 turns (bounded loops are in this file
+//     already: lookup() and local_v6());
+//   - probe reads whose source address is a pointer value read from kernel memory: the helper
+//     takes any address, and the egress program's own exe identity already reads a chain that
+//     way (exe -> f_inode -> i_sb -> s_dev);
+//   - stores into the ring buffer record reserved before the call (the DNS tap memsets its
+//     record the same way).
+// Not ruled out here: the verifier may refuse the walk for a reason this reasoning misses, and
+// the inlined frame of decide() must still fit the verifier's 512-byte stack. A refusal costs
+// the load of the whole object, which costs the daemon its start: nothing is then attached,
+// nothing is enforced and the heartbeat stays absent, which is allow.
+static __always_inline void fill_trace(struct event *e, struct task_struct *t)
+{
+	// The reserve does not clear the record: it is memory as an earlier record left it, so
+	// every byte the daemon may read is written here on every path, and the slots it must
+	// not read are zero.
+	__builtin_memset(e->trace, 0, sizeof(e->trace));
+	__builtin_memset(e->pad, 0, sizeof(e->pad));
+	e->trace_len = 0;
+	e->trace_cut = 0;
+	// written by its read, used only once that read succeeded (as in read_exe)
+	struct task_struct *node;
+	long err = BPF_CORE_READ_INTO(&node, t, group_leader);
+	if (err)
+		return;
+	if (!node)
+		return;
+	// The last turn, i == TRACE_DEPTH, reads one ancestor more than the trace has slots for:
+	// it only learns whether the chain goes on (6.3).
+	for (int i = 0; i <= TRACE_DEPTH; i++) {
+		struct task_struct *parent;
+		__u32 pid;
+		err = BPF_CORE_READ_INTO(&parent, node, real_parent);
+		if (err)
+			return;
+		if (!parent)
+			return;
+		err = BPF_CORE_READ_INTO(&pid, parent, tgid);
+		if (err)
+			return;
+		if (pid <= 1 || parent == node)
+			return;
+		if (i == TRACE_DEPTH) {
+			e->trace_cut = 1;
+			return;
+		}
+		__u64 ino = 0;
+		__u32 dev = 0;
+		if (read_exe(parent, &ino, &dev))
+			return;
+		e->trace[i].pid = pid;
+		e->trace[i].exe_ino = ino;
+		e->trace[i].exe_dev = dev;
+		e->trace_len = (__u8)(i + 1);
+		node = parent;
+	}
+}
+
 static __always_inline int decide(struct socket *sock, struct sockaddr *address, __u8 hook)
 {
 	struct sockaddr_in6 sa = {};
@@ -357,6 +508,8 @@ static __always_inline int decide(struct socket *sock, struct sockaddr *address,
 		if (exe && (program == 0 || (c && (c->flags & FLAG_WANT_PATH))))
 			if (bpf_d_path(&exe->f_path, e->path, sizeof(e->path)) < 0)
 				e->path[0] = 0;
+		// the trace informs only: read here, after the verdict, on the record that is reserved
+		fill_trace(e, t);
 		bpf_ringbuf_submit(e, 0);
 	} else {
 		bump(SS_EVENT_LOST);

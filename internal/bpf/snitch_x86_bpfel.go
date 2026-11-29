@@ -28,24 +28,28 @@ type SnitchControlState struct {
 }
 
 type SnitchEvent struct {
-	_       structs.HostLayout
-	Pid     uint32
-	Ppid    uint32
-	ExeIno  uint64
-	ExeDev  uint32
-	Program uint32
-	Addr    [16]uint8
-	Dport   uint16
-	Family  uint8
-	Proto   uint8
-	Verdict uint8
-	Hook    uint8
-	Comm    [16]int8
-	_       [2]byte
-	Rule    uint32
-	_       [4]byte
-	Cookie  uint64
-	Path    [256]int8
+	_        structs.HostLayout
+	Pid      uint32
+	Ppid     uint32
+	ExeIno   uint64
+	ExeDev   uint32
+	Program  uint32
+	Addr     [16]uint8
+	Dport    uint16
+	Family   uint8
+	Proto    uint8
+	Verdict  uint8
+	Hook     uint8
+	Comm     [16]int8
+	_        [2]byte
+	Rule     uint32
+	_        [4]byte
+	Cookie   uint64
+	Path     [256]int8
+	Trace    [8]SnitchTraceSlot
+	TraceLen uint8
+	TraceCut uint8
+	Pad      [6]uint8
 }
 
 type SnitchExeKey struct {
@@ -72,6 +76,13 @@ type SnitchRuleVal struct {
 	Id      uint32
 }
 
+type SnitchTraceSlot struct {
+	_      structs.HostLayout
+	Pid    uint32
+	ExeDev uint32
+	ExeIno uint64
+}
+
 // Names of all BPF objects in the ELF.
 //
 // Used for safe lookups in a Collection or CollectionSpec.
@@ -92,6 +103,7 @@ const (
 	SnitchVarUnusedExeKey    = "unused_exe_key"
 	SnitchVarUnusedRuleKey   = "unused_rule_key"
 	SnitchVarUnusedRuleVal   = "unused_rule_val"
+	SnitchVarUnusedTraceSlot = "unused_trace_slot"
 )
 
 // LoadSnitch returns the embedded CollectionSpec for Snitch.
@@ -164,6 +176,7 @@ type SnitchVariableSpecs struct {
 	UnusedExeKey    *ebpf.VariableSpec `ebpf:"unused_exe_key"`
 	UnusedRuleKey   *ebpf.VariableSpec `ebpf:"unused_rule_key"`
 	UnusedRuleVal   *ebpf.VariableSpec `ebpf:"unused_rule_val"`
+	UnusedTraceSlot *ebpf.VariableSpec `ebpf:"unused_trace_slot"`
 }
 
 // SnitchObjects contains all objects after they have been loaded into the kernel.
@@ -217,6 +230,7 @@ type SnitchVariables struct {
 	UnusedExeKey    *ebpf.Variable `ebpf:"unused_exe_key"`
 	UnusedRuleKey   *ebpf.Variable `ebpf:"unused_rule_key"`
 	UnusedRuleVal   *ebpf.Variable `ebpf:"unused_rule_val"`
+	UnusedTraceSlot *ebpf.Variable `ebpf:"unused_trace_slot"`
 }
 
 // SnitchPrograms contains all programs after they have been loaded into the kernel.
