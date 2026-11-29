@@ -256,7 +256,7 @@ Rules for this spec:
   - _Boundary: cmd/snitchd/trace.go, cmd/snitchd/apievent.go, internal/api/types.go, internal/api/table.go, examples/api.md, docs/frontends.md (fact line)_
   - _Depends: 2.4_
   - _Requirements: 6.1, 6.2, 6.4, 11.8_
-- [ ] 3.3 The trace in the terminal UI and the tray
+- [x] 3.3 The trace in the terminal UI and the tray
   - One shared rendering (innermost first, a cut marker); the terminal UI shows it in the
     overview's existing detail pane for the selected row, rendered in a new file with a
     one-line hook in the overview; the tray puts it in the notification body
@@ -273,7 +273,7 @@ Rules for this spec:
   - _Boundary: scripts/root-checks.sh, scripts/tui-check.sh_
   - _Depends: 2.5_
   - _Requirements: 5.4, 5.5, 6.2, 11.7_
-  - _Blocked: awaiting the operator's run_ (written in c9af6fc; its screen step reads the detail pane's trace line of 3.3, so the run is at a commit that holds both 3.3 and c9af6fc: `sudo scripts/root-checks.sh --at <that commit>` on the dev VM, see the note)
+  - _Blocked: awaiting the operator's run_ (written in c9af6fc; its screen step reads the detail pane's trace line of 3.3, and 3.3 is committed in 5ee2479: `sudo scripts/root-checks.sh --at c373ed3` on the dev VM after a pull, see the note; the same run is 2.7's second)
 
 - [ ] 4. Increment 4: the terminal question and the Hyprland package
 - [ ] 4.1 Configuration keys for the question
@@ -889,6 +889,21 @@ Rules for this spec:
   was changed. Not ruled out: a refusal for the walk's state count or another reason the
   disassembly does not show; its first load is the main daemon's start in either root check
   run (a refusal stops the attach: nothing enforced, the heartbeat absent, which is allow).
+- 3.3: closed 2026-11-29 on 5ee2479 after four rounds and two independent reviewers, with the
+  pipeline's lint set green on that commit. Rounds 1 and 2 were rejected for dropping the
+  pane's `mode` line (tui 2.5; at 80 columns the header cuts a trial's deadline), and the
+  round-2 decision ("the trace displaces the rule line, else the mode line") is WITHDRAWN.
+  As built: the mode line always stays and the pane keeps seven lines; the trace sits on the
+  seventh line; with two or more rules it takes the second rule line's place and the first
+  rule line is fitted with `clean.Middle` and ends in ` (+N more)`, N = rules - 1, inside
+  the terminal's width. The pane shows the trace of the row's most recent entry, the tray's
+  question the trace of its event (`Started by:` after the program lines), so the two can
+  differ. `noteQuestion` now cleans every body line (`bodyOf`) and the summary with
+  `clean.Text`: a path or step name with a newline can no longer forge a line. Queued, not
+  done: the fitted rule line's middle cut falls in the destination (`api.ex…tcp/443`); a
+  cut that spends the note and the file's directory first needs `detailRulesLines` in
+  `overview.go`, outside this task's one-call boundary. The untraced pane's second rule
+  line still loses its count past 80 columns (older than this task).
 - 3.4 (2026-11-29, c9af6fc; NOT ticked, awaiting the operator's run). `root-checks.sh` step 3
   runs, monitor mode only: (a) the previous release (`--previous REV|BINARY`; default the
   latest tag before the commit under test, built as the user in a temporary worktree) for

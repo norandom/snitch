@@ -3,6 +3,17 @@
 A clear handover for whoever continues. Read this section top to bottom; the sections below
 it are the earlier handovers, kept for their records.
 
+## 0. Update, later on 2026-11-29 (read before the sections below)
+
+Sections 3 and 4 below are done: the owners iterator is fixed (956a244, diagnostics 096ec6e),
+the trace walk's disassembly was reviewed with nothing to change, task 3.4's root check is
+written (c9af6fc), task 3.3 is closed (5ee2479; the round-2 decision in section 3 is
+withdrawn, see its note in `tasks.md`), and the egress graph scrolls (c373ed3, reported by
+the operator against 1.2.0). `main` is pushed. 18 of 52 sub-tasks are closed; 2.7 and 3.4
+wait for ONE operator run on the dev VM, which is also what a tag waits for: see the
+PENDING block at the top of "Release-day runbook", with the release note drafted there.
+Next after that run: increment 4.
+
 ## 1. Where things are
 
 - Repository: `/home/mc/Source/snitch` on `chandali` (the workstation; hostname `chandali`,
@@ -258,6 +269,88 @@ Dependabot: grpc (1.79.3 -> 1.83.2, all high) and `golang.org/x/net` 0.60.0 fixe
 `.dagger/go.mod` (`3ef4f14`, `f15d84b`); only the 8 otel alerts above remain.
 
 ## Release-day runbook
+
+Release note for the next tag after v1.2.0 (`desktop-split` increments 1 and 2; drafted
+2026-11-29 from `main` at a4f45c6). Version: `vX.Y.Z`; recommended `v1.3.0`: new packages
+and features, no change a 1.2.0 user must act on except the tray package, and
+`packaging/kde/control` declares `Breaks`/`Replaces: snitch (<< 1.3.0)`, so a tag below 1.3.0
+would make `snitch-kde` refuse its own base (the smoke's scratch tag `v1.3.0-split` assumes
+the same).
+
+The base package `snitch` is now headless, and the KDE Plasma tray is its own package,
+`snitch-kde`. `snitch` holds the daemon, the `snitch` command (terminal UI, one-shot verbs and
+`snitch tray`) and the services; it recommends only `bpftool` and ships no desktop file, so a
+server install pulls in no session bus, desktop or graphical library. `snitch-kde` ships the
+tray's desktop entry twice: in `/etc/xdg/autostart/`, so Plasma and other XDG sessions start
+the tray at login, and in `/usr/share/applications/` as the menu launcher. It needs `snitch` at
+the same version and runs no maintainer script. New for everyone:
+- **`snitch api`**: sends JSON request lines to the daemon and prints every reply; with
+  `-follow` it keeps printing pushed events and state lines. `docs/frontends.md` is a guide
+  for building your own tray or question front end on top of it, with a complete example
+  script (`scripts/frontend-example.sh`, in the repository, not in the package).
+- **Programs by path**: a program the rules file does not name is shown by its executable's
+  path in the overview, the egress graph and the tray's questions, and its events carry the
+  path also after the process has exited. No row is titled `unknown` any more: traffic no
+  program could be found for is one row titled `unidentified` (it cannot be opened or blocked),
+  and a row without a path shows `unidentified (<process name>)`. Rows for bytes of a
+  connection a peer opened, or of a socket older than the daemon, are marked `[inbound]` and
+  `[earlier]`. On the API the program name stays `unknown`; entries gain the optional `origin`
+  and `comm` facts.
+- **Status**: `snitchd status` gains an `owners:` line (missed owner lookups, and whether the
+  socket-owner lookup is loaded), and the API's `counters` gain `owner_miss` and an `owners`
+  section.
+
+Upgrading from 1.2.0:
+- Upgrading `snitch` alone needs no other package and keeps `/etc/snitch/rules.toml`, the
+  operator file and whether the services are enabled; a running daemon is restarted once.
+- The tray's launcher entry leaves the base package and is removed from the menu by the
+  upgrade. On Plasma, upgrade both in one step:
+  `sudo apt install ./snitch_<version>_amd64.deb ./snitch-kde_<version>_all.deb`.
+  The tray then also starts at every login for every user, which 1.2.0 never did. To keep it
+  off for one account: `printf '[Desktop Entry]\nHidden=true\n' >
+  ~/.config/autostart/snitch-tray.desktop`. A copy of the entry you made yourself in
+  `~/.config/autostart/` overrides the package's, and no package touches it.
+- `snitch` no longer recommends a D-Bus session bus. If apt installed one only for 1.2.0,
+  `apt autoremove` may now offer to remove it; `snitch-kde` recommends it again.
+- Release assets are now eight: `snitchd`, `snitch-linux-amd64`,
+  `snitch_<version>_amd64.deb` and `snitch-kde_<version>_all.deb`, each with its `.sha256`.
+
+Not in this release:
+- The terminal question (`snitch watch` / `snitch ask`) and the Hyprland package
+  `snitch-hyprland`; on Hyprland and other desktops, use the terminal client or the front-end
+  guide (Hyprland can start `snitch tray` from `exec-once`, see `docs/tray.md`).
+- Tunnel accounting: a VPN daemon's transport is still counted beside the apps' own traffic.
+- Location (GeoIP), the world map and the bandwidth and protocol charts.
+- `write-gate`: API writes are still authorised by user id alone, so any program running as
+  the operator can add rules and start trials; `snitch api` does not change that.
+- A path read from `/proc` is not checked against the executable the kernel saw, so an exec
+  or a reused pid can show a wrong path for a program outside the rules file until its next
+  lookup. Verdicts, configured names and counters are not affected.
+
+PENDING, CONFIRM BEFORE TAGGING (not part of the note; state on 2026-11-29 at c373ed3):
+- **One root run decides the tag**: on the dev VM `cd ~/Source/snitch && git pull && sudo
+  scripts/root-checks.sh --at c373ed3` (or the commit to tag, if later). It is the FIRST load
+  of the fixed owners iterator (956a244) and of the trace walk (3.1, in the main program
+  `bpf/snitch.bpf.c`); neither has been accepted by a kernel yet, the proof so far is the
+  disassembly. A pass: `RESULT trace-check PASS`, `RESULT event-loss PASS`, `PASS  O1 owners
+  iterator loaded`, O2 to O7 PASS, an `info  L1` line, `RESULT owners-check PASS`, `RESULT
+  monitor-run exit 0`. `RESULT monitor-run FAIL: no API socket` means the main program was
+  refused (fail-open, host not watched): no tag; the whole verifier log is printed above it.
+- **If the owners step fails**: drop the note's `[inbound]`/`[earlier]` sentence and add a
+  limit (every unclaimed socket is then `unidentified`). The `info  L1` line also answers
+  whether loopback egress is counted on the VM (`bytesSent` above zero: yes), on which the
+  owners step's method rests.
+- **The trace** (3.3, committed 5ee2479): when the run passes, add to the note: "The
+  overview's detail pane shows which processes started a connection, nearest first, on a
+  `trace` line (`npm › /usr/bin/bash › /usr/bin/konsole`); the tray's question shows the
+  chain of its event on a `Started by:` line. The API's entries and events gain `trace` and
+  `traceCut`."
+- **The egress graph scrolls** (c373ed3, a defect of 1.2.0): add under the note's changes:
+  "`snitch egress`: a graph taller than the terminal no longer loses its lower programs and
+  the key line; the movement keys scroll it and a position line shows where you are." Not
+  yet tried on a real terminal: `snitch egress` at 80x24 with more than ten programs,
+  then `pgdown` and `end`.
+- Before the tag, as always: `dagger call rugged --fuzz-duration 30s`.
 
 Release note for the next tag (`tui` + retiring the legacy frontend):
 The Go `snitch` binary (`snitch-linux-amd64` and `/usr/bin/snitch` in the `.deb`) now provides
