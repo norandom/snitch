@@ -57,13 +57,13 @@ func TestRowsClosedAndBucketLocked(t *testing.T) {
 	}
 	assertShape(t, mustRow(t, closed, Program, "curl"), 0, "", true, false)
 	assertShape(t, mustRow(t, closed, Program, "/usr/bin/dig"), 0, "", true, false)
-	bucketRow := mustRow(t, closed, Bucket, "unknown")
+	bucketRow := mustRow(t, closed, Bucket, "unidentified")
 	assertShape(t, bucketRow, 0, "", false, false)
 	openBucket := Rows(s, Rules{}, View{Open: map[RowID]bool{bucketRow.ID: true}})
 	if len(openBucket) != 3 {
 		t.Fatalf("opening bucket changed row count to %d, want 3", len(openBucket))
 	}
-	assertShape(t, mustRow(t, openBucket, Bucket, "unknown"), 0, "", false, false)
+	assertShape(t, mustRow(t, openBucket, Bucket, "unidentified"), 0, "", false, false)
 }
 
 func TestRowsThreeLevelsAndIPAddresses(t *testing.T) {
@@ -211,13 +211,13 @@ func TestRowsMarkedOrderSearchAndBlocks(t *testing.T) {
 			{Id: 3, Program: "curl", To: "9.9.9.9/32", Protocol: "tcp", Port: 8443, Verdict: "deny"}, {Id: 4, Program: "curl", To: "0.0.0.0/0", Verdict: "allow"},
 		},
 	}
-	wantAct := []string{"curl", "api.example.com", "[2001:db8::1]:443 tcp", "1.1.1.1:443 tcp", "IP Addresses", "9.9.9.9:8443 tcp", "/usr/bin/dig", "IP Addresses", "[2620:fe::fe]:53 udp", "unknown"}
+	wantAct := []string{"curl", "api.example.com", "[2001:db8::1]:443 tcp", "1.1.1.1:443 tcp", "IP Addresses", "9.9.9.9:8443 tcp", "/usr/bin/dig", "IP Addresses", "[2620:fe::fe]:53 udp", "unidentified"}
 	wantActB := []bool{false, true, true, true, true, true, true, true, true, false}
 	assertOrderAndMarks(t, Rows(s, rules, View{Open: open, Sort: Sort{Rank: rank}}), wantAct, wantActB)
 	sBumped := s.Upsert([]api.Entry{{Program: "unknown", Path: "/usr/bin/dig", Addr: "2620:fe::fe", Port: 53, Protocol: "udp", LastSeen: "2026-10-11T12:00:59Z"}})
 	assertOrderAndMarks(t, Rows(sBumped, rules, View{Open: open, Sort: Sort{Rank: rank}}), wantAct, wantActB)
 
-	wantName := []string{"/usr/bin/dig", "IP Addresses", "[2620:fe::fe]:53 udp", "curl", "api.example.com", "1.1.1.1:443 tcp", "[2001:db8::1]:443 tcp", "IP Addresses", "9.9.9.9:8443 tcp", "unknown"}
+	wantName := []string{"/usr/bin/dig", "IP Addresses", "[2620:fe::fe]:53 udp", "curl", "api.example.com", "1.1.1.1:443 tcp", "[2001:db8::1]:443 tcp", "IP Addresses", "9.9.9.9:8443 tcp", "unidentified"}
 	wantNameB := []bool{true, true, true, false, true, true, true, true, true, false}
 	assertOrderAndMarks(t, Rows(s, rules, View{Open: open, Sort: Sort{ByName: true}}), wantName, wantNameB)
 

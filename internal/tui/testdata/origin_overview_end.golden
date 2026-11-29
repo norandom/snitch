@@ -1,0 +1,24 @@
+ snitch | last 1h | 4 programs | sort: activity 10s | mode: monitor | /run/snitch/snitch.sock
+      connection                       last    sent    ok/denied  verdict
+ [ ]  │ v IP Addresses                  16s     12K          0/0  allow-monitor
+ [ ]  │ │   [inbound]                   16s      8K          0/0  allow-monitor
+ [ ]  │ │   [earlier]                    2m      4K          0/0  allow-monitor
+ [ ]  > unidentified (curl)             36s    500B          1/0  allow-monitor
+ [ ]  > /opt/bin/tool                    1m    700B          3/0  allow-monitor
+ [ ]    unidentified                     5m    256B          0/0  allow-monitor
+────────────────────────────────────────────────────────────────────────────────
+ path      unidentified
+ program   unidentified  -  [undeclared]
+ remote    -  addr -  port -  -
+ traffic   sent 256B  rate 0B/s  last allowed -  last denied -
+ mode      monitor
+ rule      (none)
+
+────────────────────────────────────────────────────────────────────────────────
+
+
+
+
+
+
+ ↑↓:move →:open ←:close x:block t:win s/S:sort /:search e:graph T/K/E/U q:quit

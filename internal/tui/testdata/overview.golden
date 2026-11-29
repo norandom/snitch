@@ -5,7 +5,7 @@
  [ ]  │ │   1.1.1.1:443 tcp             now      4K         12/0  allow-rule
  [x]  │ > very-lon…ocked.example.org    10s      0B          0/2  deny-rule
  [ ]  > dig                              2m    512B          3/0  allow-rule
- [ ]    unknown                          5m    256B          0/0  allow-monitor
+ [ ]    unidentified                     5m    256B          0/0  allow-monitor
 ────────────────────────────────────────────────────────────────────────────────
  path      curl › api.example.com › 1.1.1.1:443 tcp
  program   curl  /usr/bin/curl

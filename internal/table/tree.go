@@ -1,6 +1,7 @@
 // tree.go builds the three-level connection tree (program -> host / IP Addresses -> address)
-// plus the unknown bucket from a Store. Titles and verdicts are sanitised via internal/clean,
-// while RowIDs and Keys preserve the raw daemon values.
+// plus the bucket of never-bound bytes from a Store. Titles and verdicts are sanitised via
+// internal/clean, while RowIDs and Keys preserve the raw daemon values; a row's name follows
+// the one rule of origin.go.
 //
 // Fail-safe implications: none on kernel egress. Pure data transformation over store entries.
 package table
@@ -76,7 +77,6 @@ type leaf struct {
 
 type progGroup struct {
 	who          string
-	isPath       bool
 	all, unnamed []leaf
 	hosts        map[string][]leaf
 }
@@ -175,7 +175,7 @@ func groupEntries(s Store) (map[string]*progGroup, []leaf) {
 		}
 		pg := progs[k.Who]
 		if pg == nil {
-			pg = &progGroup{who: k.Who, isPath: e.Program == ask.Unknown && e.Path != "", hosts: make(map[string][]leaf)}
+			pg = &progGroup{who: k.Who, hosts: make(map[string][]leaf)}
 			progs[k.Who] = pg
 		}
 		pg.all = append(pg.all, lf)
@@ -192,10 +192,10 @@ func topRows(progs map[string]*progGroup, bucket []leaf, open map[RowID]bool) []
 	rows := make([]Row, 0, len(progs)+1)
 	for _, pg := range progs {
 		id := tupleID("P", pg.who)
-		rows = append(rows, makeRow(id, "", Program, 0, progTitle(pg.who, pg.isPath), open[id], true, pg.all))
+		rows = append(rows, makeRow(id, "", Program, 0, groupTitle(pg.all), open[id], true, pg.all))
 	}
 	if len(bucket) > 0 {
-		rows = append(rows, makeRow("B:unknown", "", Bucket, 0, clean.Const("unknown"), false, false, bucket))
+		rows = append(rows, makeRow(RowID("B:"+ask.Unidentified), "", Bucket, 0, groupTitle(bucket), false, false, bucket))
 	}
 	slices.SortFunc(rows, compareRow)
 	return rows
@@ -221,8 +221,8 @@ func midRows(pg *progGroup, parent RowID, open map[RowID]bool) ([]Row, map[RowID
 func leafRows(leaves []leaf, parent RowID) []Row {
 	rows := make([]Row, 0, len(leaves))
 	for _, lf := range leaves {
-		id := tupleID("A", lf.key.Who, lf.key.Addr, lf.key.Proto, strconv.Itoa(int(lf.key.Port)))
-		rows = append(rows, makeRow(id, parent, Address, 2, addrTitle(lf.key), false, false, []leaf{lf}))
+		id := tupleID("A", lf.key.Who, lf.key.Addr, lf.key.Proto, strconv.Itoa(int(lf.key.Port)), lf.key.Origin)
+		rows = append(rows, makeRow(id, parent, Address, 2, leafTitle(lf), false, false, []leaf{lf}))
 	}
 	slices.SortFunc(rows, compareRow)
 	return rows
@@ -258,13 +258,6 @@ func isBucket(e api.Entry) bool {
 func parseLastSeen(s string) time.Time {
 	t, _ := time.Parse(time.RFC3339Nano, s)
 	return t
-}
-
-func progTitle(who string, isPath bool) clean.Safe {
-	if isPath {
-		return clean.Path(who)
-	}
-	return clean.Text(who)
 }
 
 func addrTitle(k Key) clean.Safe {

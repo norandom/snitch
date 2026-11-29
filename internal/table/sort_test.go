@@ -26,7 +26,7 @@ func TestRankOrdersAllLevelsByActivity(t *testing.T) {
 
 	progs, bucket := groupEntries(s)
 	tops := sortRows(topRows(progs, bucket, nil), Sort{Rank: rank})
-	assertTitles(t, tops, []string{"bravo", "alpha", "unknown"})
+	assertTitles(t, tops, []string{"bravo", "alpha", "unidentified"})
 
 	alphaRow := mustRow(t, tops, Program, "alpha")
 	mids, midLeaves := midRows(progs["alpha"], alphaRow.ID, nil)

@@ -83,7 +83,8 @@ func TestFilterMatchesPathCaseInsensitiveAndKeepsParents(t *testing.T) {
 		{"program case-insensitive", "CURL", []string{"curl", "Api.Example.com", "[2001:db8::1]:443 tcp", "1.1.1.1:443 tcp", "IP Addresses", "9.9.9.9:8443 tcp"}},
 		{"group case-insensitive", "ip addresses", []string{"curl", "IP Addresses", "9.9.9.9:8443 tcp", "/usr/bin/dig", "IP Addresses", "[2620:fe::fe]:53 udp"}},
 		{"protocol case-insensitive", "UDP", []string{"/usr/bin/dig", "IP Addresses", "[2620:fe::fe]:53 udp"}},
-		{"bucket case-insensitive", "UNKNOWN", []string{"unknown"}},
+		{"bucket case-insensitive", "UNIDENTIFIED", []string{"unidentified"}},
+		{"the wire name is shown nowhere", "unknown", []string{}},
 		{"full path with separator", "curl › api.example.com", []string{"curl", "Api.Example.com", "[2001:db8::1]:443 tcp", "1.1.1.1:443 tcp"}},
 		{"no match", "not-in-tree", []string{}},
 	})

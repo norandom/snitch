@@ -16,10 +16,12 @@ import (
 )
 
 // Key identifies one connection entry in the store: Who (program name, or executable path
-// when the program is "unknown"), destination address, protocol, and port.
+// when the program is "unknown"), destination address, protocol, port, and the Origin of a
+// row the daemon made without an event (empty for an event's row).
 type Key struct {
 	Who, Addr, Proto string
 	Port             uint16
+	Origin           string
 }
 
 // KeyOf returns the store key for an API entry.
@@ -29,10 +31,11 @@ func KeyOf(e api.Entry) Key {
 		who = e.Path
 	}
 	return Key{
-		Who:   who,
-		Addr:  e.Addr,
-		Proto: e.Protocol,
-		Port:  e.Port,
+		Who:    who,
+		Addr:   e.Addr,
+		Proto:  e.Protocol,
+		Port:   e.Port,
+		Origin: e.Origin,
 	}
 }
 

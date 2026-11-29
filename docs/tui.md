@@ -59,6 +59,28 @@ Before any write or mode-change key (`x`, `space`, `T`, `K`, `E`, `U`, `y`) is a
 
 Bracketed pastes are routed only as sanitised text into an open search line and never trigger action keys.
 
+## Program Names, `unidentified` and Origin Marks
+
+The overview, the egress graph and the log pane name every program by one rule: its configured name from the rules file when it has one (`curl`), otherwise its executable's path (`/usr/bin/dig`). The daemon's wire name `unknown`, which stands for a program outside the rules file, is shown nowhere.
+
+| What the daemon reports for a row | What `snitch` shows |
+|---|---|
+| a configured name | the name |
+| no name, an executable path | the path |
+| neither, because the kernel could not read the executable | `unidentified`, followed by the process name in parentheses when the row carries one: `unidentified (curl)` |
+| bytes nobody claimed (`origin: "unresolved"`) | one row titled `unidentified`, which cannot be opened or blocked and is not a source of the egress graph |
+
+A program whose rows all lack a path is one program row, named after the process name of its most recent row; all rows without a path, whichever process made them, share that one program row and one source line of the egress graph, and the detail pane of one of their address rows names that row's own process name. The detail pane's `program` line shows the program's name and its executable's path (`-` when none is known); for a program outside the rules file the name is the executable's base name (`tool  /home/user/bin/tool`), so the path is printed once and the marks after the line stay visible at 80 columns. Search matches what is shown, so `/` finds a path, `unidentified`, a process name or an origin mark. A denied connection is logged by the same rule: `denied unidentified (curl) > 9.9.9.9:443`.
+
+Bytes the daemon booked without seeing a connect event belong to a row without a destination: it looked the socket's owner up instead. In the overview such a row is listed under its program's `IP Addresses` group, titled with its origin instead of an address. In the egress graph it is a source line of its own, with the mark after the program's name and no destination lines, and it counts as its program in the heading. The detail pane of such a row explains its mark in place of the `remote` line (`origin    inbound: bytes of a connection a peer opened to this program`). A program's `inbound` and `earlier` rows are two rows.
+
+| `origin` | Mark | The bytes were sent on |
+|---|---|---|
+| `inbound` | `[inbound]` | a connection a peer opened (this host sends the replies) |
+| `earlier` | `[earlier]` | a socket that existed before the daemon started |
+
+`x` or space on such a row, or on an `IP Addresses` group holding only such rows, says `no rule can name it` and writes nothing: there is no address to rule on. `x` on the program's own row rules on its connections as for any program; under such a program-wide deny the program row and its address rows show `[x]`, while the `IP Addresses` group holding such rows and the `[inbound]`/`[earlier]` rows themselves show `[ ]`, because a rule has no destination to match for a row without one. An older daemon sends neither `origin` nor `comm`; its rows are named by the same rule.
+
 ## Kernel Hook Warning
 
 When the daemon reports that the BPF LSM kernel hook is not active, both the overview and the egress graph warn without blocking navigation, time windows, graph toggling, or quitting:

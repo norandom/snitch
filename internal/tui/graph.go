@@ -1,5 +1,6 @@
 // graph.go implements the egress graph view toggle, 2 s flow recomputation, and Screen
-// rendering (totals heading, logarithmic eighth-cell bars, collecting and counting-off states).
+// rendering (totals heading, logarithmic eighth-cell bars, collecting and counting-off
+// states). A source without destinations is a row the daemon made without an event.
 //
 // Fail-safe implications: none on kernel egress. Pure state transitions and rendering over
 // clean.Safe values; never reads files or triggers writes.
@@ -19,6 +20,7 @@ import (
 const (
 	graphTop          = 10
 	graphPer          = 5
+	graphBarMin       = 6
 	graphRefreshEvery = 2 * time.Second
 )
 
@@ -62,10 +64,10 @@ func computeFlows(s table.Store) ([]table.Flow, uint64, int) {
 		return nil, 0, 0
 	}
 	if len(flows) < graphTop || s.Len() <= graphTop {
-		return flows, sumFlowBytes(flows), len(flows)
+		return flows, sumFlowBytes(flows), table.Programs(s)
 	}
 	all := table.Flows(s, s.Len(), 0)
-	return flows, sumFlowBytes(all), len(all)
+	return flows, sumFlowBytes(all), table.Programs(s)
 }
 
 func sumFlowBytes(flows []table.Flow) uint64 {
@@ -125,7 +127,7 @@ func graphHeading(m Model, totalBytes uint64, totalProgs int) []Line {
 }
 
 func renderFlows(flows []table.Flow, w int) []Line {
-	lw, dw, bw := graphDims(w)
+	lw, dw, bw := graphDims(w, widestSender(flows))
 	biggest := flows[0].Total
 	var lines []Line
 	for i, f := range flows {
@@ -137,16 +139,33 @@ func renderFlows(flows []table.Flow, w int) []Line {
 	return lines
 }
 
-func graphDims(w int) (lw, dw, bw int) {
+// widestSender returns the cell width of the widest source label of flows.
+func widestSender(flows []table.Flow) int {
+	width := 0
+	for _, f := range flows {
+		width = max(width, clean.Width(f.Sender))
+	}
+	return width
+}
+
+// graphDims lays out one graph row for a terminal of w columns: the destination column, the
+// source column and two bars. The source column keeps its share of the row (at most 30
+// cells) and widens to fit a source label of label cells while both bars keep their floor,
+// so a label such as unidentified (curl) is not elided when the row has room for it.
+func graphDims(w, label int) (lw, dw, bw int) {
 	avail := max(52, w-28)
-	lw = min(30, max(16, avail/4))
 	dw = min(34, max(20, avail*3/8))
-	bw = max(6, (avail-lw-dw)/2)
+	share := max(16, avail/4)
+	lw = min(max(30, label+1), avail-dw-2*graphBarMin, max(share, label+1))
+	bw = max(graphBarMin, (avail-lw-dw)/2)
 	return lw, dw, bw
 }
 
 func renderFlow(f table.Flow, biggest uint64, lw, dw, bw int) []Line {
 	dests := flowDestItems(f)
+	if len(dests) == 0 {
+		return []Line{flowSenderPrefix(f, biggest, lw, bw)}
+	}
 	lines := make([]Line, 0, len(dests))
 	for i, d := range dests {
 		var line Line

@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/norandom/snitch/internal/api"
+	"github.com/norandom/snitch/internal/ask"
 	"github.com/norandom/snitch/internal/clean"
 )
 
@@ -59,7 +60,7 @@ func TestFlowsTopTenAndSortOrder(t *testing.T) {
 		if flows[i].Total > flows[i-1].Total {
 			t.Fatalf("flows not descending at %d: %d > %d", i, flows[i].Total, flows[i-1].Total)
 		}
-		if flows[i].Sender == "silent" || flows[i].Sender == "unknown" {
+		if flows[i].Sender == "silent" || flows[i].Sender == ask.Unidentified {
 			t.Fatalf("unexpected sender %q in flows", flows[i].Sender)
 		}
 	}

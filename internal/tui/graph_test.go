@@ -201,3 +201,20 @@ func assertBarStylesPresent(t *testing.T, scr Screen) {
 		}
 	}
 }
+
+func TestGraphDimsWidenTheSourceColumnForALongLabel(t *testing.T) {
+	for _, tc := range []struct {
+		w, label, lw, dw, bw int
+	}{
+		{80, 4, 16, 20, 8}, {100, 4, 18, 27, 13}, {120, 4, 23, 34, 17}, {160, 4, 30, 34, 34},
+		{80, 19, 20, 20, 6}, {80, 29, 20, 20, 6}, {120, 19, 23, 34, 17},
+	} {
+		lw, dw, bw := graphDims(tc.w, tc.label)
+		if lw != tc.lw || dw != tc.dw || bw != tc.bw {
+			t.Errorf("graphDims(%d, %d) = %d/%d/%d, want %d/%d/%d", tc.w, tc.label, lw, dw, bw, tc.lw, tc.dw, tc.bw)
+		}
+		if bw < graphBarMin {
+			t.Errorf("graphDims(%d, %d) bar %d is below its floor", tc.w, tc.label, bw)
+		}
+	}
+}

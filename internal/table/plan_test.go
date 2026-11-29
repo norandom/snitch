@@ -210,8 +210,8 @@ func TestPlanUnnameableAndLocalRefusals(t *testing.T) {
 		{Program: "curl", Path: "/usr/bin/curl", Addr: "192.168.1.1", Name: "router.lan", Port: 80, Protocol: "tcp"},
 	})
 	top := Rows(s, Rules{}, View{})
-	assertRefusal(t, MakePlan(mustRow(t, top, Bucket, "unknown"), s, Rules{}, planTime), "no rule can name it")
-	unkRow := mustRow(t, top, Program, "unknown")
+	assertRefusal(t, MakePlan(mustRow(t, top, Bucket, "unidentified"), s, Rules{}, planTime), "no rule can name it")
+	unkRow := mustRow(t, top, Program, "unidentified")
 	assertRefusal(t, MakePlan(unkRow, s, Rules{}, planTime), "no rule can name it")
 
 	curlRow := mustRow(t, top, Program, "curl")

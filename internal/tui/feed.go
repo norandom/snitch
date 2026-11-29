@@ -14,9 +14,9 @@ import (
 	"time"
 
 	"github.com/norandom/snitch/internal/api"
-	"github.com/norandom/snitch/internal/ask"
 	"github.com/norandom/snitch/internal/clean"
 	"github.com/norandom/snitch/internal/client"
+	"github.com/norandom/snitch/internal/table"
 )
 
 const (
@@ -148,13 +148,7 @@ func deniedLogLine(ev api.Event) clean.Safe {
 }
 
 func eventProgram(ev api.Event) clean.Safe {
-	if (ev.Program == "" || ev.Program == ask.Unknown) && ev.Path != "" {
-		return clean.Path(ev.Path)
-	}
-	if ev.Program != "" {
-		return clean.Text(ev.Program)
-	}
-	return clean.Const("unknown")
+	return table.Label(ev.Program, ev.Path, ev.Comm)
 }
 
 func eventDest(ev api.Event) clean.Safe {

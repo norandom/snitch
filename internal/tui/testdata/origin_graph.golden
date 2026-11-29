@@ -1,0 +1,22 @@
+ snitch | last 1h | 4 programs | sort: activity 10s | mode: monitor | /run/snitch/snitch.sock
+ EGRESS  last 1h   17K sent by 4 programs   bars: log scale
+ totals: connections active in last 1h, bytes counted since first seen
+
+ sshd [inbound]          8K ██████   800B/s 
+
+ curl                    4K ████     512B/s ━▶ api.example.com         4K ████
+
+ sshd [earlier]          4K ████            
+
+ /opt/bin/tool         700B ▎               ━▶ 9.9.9.9               700B ▎
+
+ unidentified (curl)   500B ▎               ━▶ 9.9.9.9               500B ▎
+
+────────────────────────────────────────────────────────────────────────────────
+
+
+
+
+
+
+ ↑↓:move →:open ←:close x:block t:win s/S:sort /:search e:graph T/K/E/U q:quit

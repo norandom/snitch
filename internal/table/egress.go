@@ -1,5 +1,6 @@
-// egress.go aggregates egress byte flows per sender and destination for the egress graph,
-// and computes the logarithmic bar scale (1 KiB to largest flow) and eighth-cell bars.
+// egress.go aggregates egress byte flows per source and destination for the egress graph,
+// and computes the logarithmic bar scale (1 KiB to largest flow) and eighth-cell bars. A
+// source is a program, or a program's rows of one origin (origin.go).
 //
 // Fail-safe implications: none on kernel egress. Pure data transformation over store entries.
 package table
@@ -11,7 +12,6 @@ import (
 	"strings"
 
 	"github.com/norandom/snitch/internal/api"
-	"github.com/norandom/snitch/internal/ask"
 	"github.com/norandom/snitch/internal/clean"
 )
 
@@ -30,8 +30,10 @@ type Dest struct {
 	Bytes uint64
 }
 
-// Flow is one sender program's aggregated egress bytes, rate, top destinations, and the
-// count and byte total of any remaining destinations.
+// Flow is one source of the egress graph: a program's aggregated egress bytes, rate, top
+// destinations, and the count and byte total of any remaining destinations. A program's rows
+// made without an event are a source of their own: the origin mark follows the program in
+// Sender and Dests is empty, because no destination was recorded for them.
 type Flow struct {
 	Sender    clean.Safe
 	Total     uint64
@@ -46,9 +48,13 @@ type destKey struct {
 	label clean.Safe
 }
 
+type senderKey struct {
+	who, origin string
+}
+
 type senderFlow struct {
 	who    string
-	isPath bool
+	newest leaf
 	total  uint64
 	rate   float64
 	dests  map[destKey]uint64
@@ -79,32 +85,58 @@ func Flows(s Store, top, per int) []Flow {
 }
 
 func groupFlows(s Store) []*senderFlow {
-	byWho := make(map[string]*senderFlow)
+	bySender := make(map[senderKey]*senderFlow)
 	for k, e := range s.entries {
-		if e.BytesSent == 0 || isBucket(e) || (e.Name == "" && e.Addr == "") {
-			continue
+		if e.BytesSent != 0 && !isBucket(e) && flowSource(e) {
+			addFlow(bySender, k, e)
 		}
-		sf := byWho[k.Who]
-		if sf == nil {
-			sf = &senderFlow{
-				who:    k.Who,
-				isPath: e.Program == ask.Unknown && e.Path != "",
-				dests:  make(map[destKey]uint64),
-			}
-			byWho[k.Who] = sf
-		}
-		sf.total += e.BytesSent
-		sf.rate += e.Rate
-		sf.dests[flowDestKey(e)] += e.BytesSent
 	}
-	out := make([]*senderFlow, 0, len(byWho))
-	for _, sf := range byWho {
+	out := make([]*senderFlow, 0, len(bySender))
+	for _, sf := range bySender {
 		out = append(out, sf)
 	}
-	slices.SortFunc(out, func(a, b *senderFlow) int {
-		return cmp.Or(cmp.Compare(b.total, a.total), cmp.Compare(a.who, b.who))
-	})
+	slices.SortFunc(out, compareSenders)
 	return out
+}
+
+// addFlow books one entry under its source: the program, or the program's rows of one origin.
+func addFlow(bySender map[senderKey]*senderFlow, k Key, e api.Entry) {
+	lf := leaf{key: k, entry: e, last: parseLastSeen(e.LastSeen)}
+	key := senderKey{who: k.Who, origin: markedOrigin(e.Origin)}
+	sf := bySender[key]
+	if sf == nil {
+		sf = &senderFlow{who: k.Who, newest: lf, dests: make(map[destKey]uint64)}
+		bySender[key] = sf
+	}
+	if compareLeaf(lf, sf.newest) < 0 {
+		sf.newest = lf
+	}
+	sf.total += e.BytesSent
+	sf.rate += e.Rate
+	if e.Name != "" || e.Addr != "" {
+		sf.dests[flowDestKey(e)] += e.BytesSent
+	}
+}
+
+// flowSource reports whether an entry is a source of the graph: a row an event made needs a
+// destination; a row made without an event stands as its own, marked source.
+func flowSource(e api.Entry) bool {
+	return Mark(e.Origin) != "" || e.Name != "" || e.Addr != ""
+}
+
+func compareSenders(a, b *senderFlow) int {
+	return cmp.Or(cmp.Compare(b.total, a.total), cmp.Compare(a.who, b.who),
+		cmp.Compare(a.newest.key.Origin, b.newest.key.Origin))
+}
+
+// Programs reports how many programs sent bytes in s. A program's rows without an event are
+// marked sources in Flows; here they are the same program.
+func Programs(s Store) int {
+	seen := make(map[string]bool)
+	for _, sf := range groupFlows(s) {
+		seen[sf.who] = true
+	}
+	return len(seen)
 }
 
 func flowDestKey(e api.Entry) destKey {
@@ -132,7 +164,7 @@ func buildFlow(sf *senderFlow, per int) Flow {
 		dests = dests[:per]
 	}
 	return Flow{
-		Sender:    progTitle(sf.who, sf.isPath),
+		Sender:    Sender(sf.newest.entry),
 		Total:     sf.total,
 		Rate:      sf.rate,
 		Dests:     dests,

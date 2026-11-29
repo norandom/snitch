@@ -150,7 +150,8 @@ func overviewDetail(m Model, now time.Time) []Line {
 		return append([]Line{{{Text: clean.Const(" no row selected"), Style: Dim}}}, make([]Line, 6)...)
 	}
 	prog, execPath := rowProgAndPath(m, row)
-	progLine := Line{{Text: clean.Text(fmt.Sprintf(" program   %s  %s", prog, map[bool]string{true: execPath, false: "-"}[execPath != ""])), Style: Plain}}
+	d := detailOf(m, row)
+	progLine := Line{{Text: d.program, Style: Plain}}
 	if row.Level == table.Bucket || prog == "" || prog == ask.Unknown ||
 		!slices.ContainsFunc(m.rules.Programs, func(p api.ProgramView) bool { return p.Name == prog }) {
 		progLine = append(progLine, Span{Text: clean.Const("  [undeclared]"), Style: Warn})
@@ -164,7 +165,7 @@ func overviewDetail(m Model, now time.Time) []Line {
 	}
 	remote, traffic := detailConnLines(m, row, now)
 	return append([]Line{{{Text: clean.Join(clean.Const(" path      "), rowDetailPath(m.rows, row)), Style: Plain}},
-		progLine, remote, traffic, {{Text: clean.Join(clean.Const(" mode      "), modeTxt), Style: Plain}}}, detailRulesLines(m, row)...)
+		progLine, d.originOr(remote), traffic, {{Text: clean.Join(clean.Const(" mode      "), modeTxt), Style: Plain}}}, detailRulesLines(m, row)...)
 }
 
 func detailConnLines(m Model, row table.Row, now time.Time) (Line, Line) {

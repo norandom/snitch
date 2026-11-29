@@ -8,7 +8,7 @@
 
 ────────────────────────────────────────────────────────────────────────────────
  path      /home/user/bin/tool
- program   unknown  /home/user/bin/tool  [undeclared]
+ program   tool  /home/user/bin/tool  [undeclared]
  remote    -  addr 1.1.1.1  port 443  tcp
  traffic   sent 1K  rate 0B/s  last allowed now  last denied -
  mode      monitor
