@@ -597,7 +597,10 @@ module). Read-only except the answers the operator gives.
   others); all strings from the database pass `clean` before display.
 
 ## Performance & Scalability
-- Event 472 bytes, ring 2 MiB (about 4400 events); eight CO-RE reads per event.
+- Event 472 bytes, ring 2 MiB (about 4400 events); the ancestor walk costs eight CO-RE reads
+  per ancestor, 67 per event for a full eight-level trace with the cut check (counted on the
+  object in task 3.1, 2026-11-29; this line first said "eight reads per event", which the
+  walk's rule cannot achieve). The frame is 312 of the BPF stack's 512 bytes.
 - Owner iteration at most every 10 s and only while cookies are parked.
 - Two MMDB lookups per fresh event (mmap); route lookups cached 30 s per prefix.
 
