@@ -799,3 +799,17 @@ Rules for this spec:
   tgids (the host pid namespace); an ancestor whose identity read fails is dropped and ends
   the walk, the event going out with the slots so far (6.6). The two "not loaded yet"
   comments in `bpf/snitch.bpf.c` go stale once 3.4 passes.
+- 2.3 follow-up (2026-11-29): `TestOwnerLookupTicksWhileTheStatusReadsIt` waited a fixed
+  20 ms for a condition and failed under load at one processor (18 of 40 under a fuzzer;
+  found during 3.1's completion gate, after it had passed the review and the controller's
+  own checks). Fixed in 2462ba9: a fixed number of ticks gated on every reader having read,
+  plus one yield past the handshake. The first fix omitted that yield and made the test
+  stable by blinding it: a planted race (the daemon's `bound` counter made a plain field)
+  was reported in 0 of 20 runs where the original test reported 19 of 20; with the yield,
+  20 of 20 at one and at two processors, by the implementer's, the reviewer's and the
+  controller's own runs. Binding since then (controller's protocol for every later task):
+  no test uses a fixed sleep as a wait for a condition; a test that starts goroutines is
+  proven under load at `-cpu 1,2 -race`; and a concurrency test must be shown to report a
+  planted race at the same processor counts. Both the implementer and the reviewer
+  disclosed a harness fault of their own on the way (arguments that never ran; a grep that
+  missed a tab): count only from runs that demonstrably built and executed.
