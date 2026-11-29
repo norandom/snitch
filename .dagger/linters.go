@@ -50,7 +50,7 @@ func (c *Snitch) Golangci(
 
 // Cppcheck is the C linter layer: cppcheck 2.22.0-1 and libbpf-dev's
 // headers (1:1.7.0-1) at the exact apt versions, in the pinned
-// debian:forky container, over the two BPF C sources with the
+// debian:forky container, over the three BPF C sources with the
 // committed invocation (cppcheckArgs) and the committed suppressions
 // (bpf/cppcheck-suppressions.txt). cppcheck loads no project
 // configuration on its own, so everything about this layer's
@@ -63,7 +63,7 @@ func (c *Snitch) Golangci(
 // +check
 func (c *Snitch) Cppcheck(
 	ctx context.Context,
-	// The repository root: bpf/snitch.bpf.c, bpf/dns.bpf.c and the
+	// The repository root: bpf/snitch.bpf.c, bpf/dns.bpf.c, bpf/owners.bpf.c and the
 	// committed suppressions file.
 	// +defaultPath="/"
 	source *dagger.Directory,
@@ -127,7 +127,7 @@ cppcheck --std=c11 --platform=unix64 --check-level=normal \
 	'-Dtypeof=__typeof__' \
 	-I bpf -I /usr/include \
 	--suppressions-list=bpf/cppcheck-suppressions.txt \
-	bpf/snitch.bpf.c bpf/dns.bpf.c >/tmp/cppcheck-report.txt 2>&1
+	bpf/snitch.bpf.c bpf/dns.bpf.c bpf/owners.bpf.c >/tmp/cppcheck-report.txt 2>&1
 rc=$?
 set -e
 if [ "$rc" -ge 2 ]; then

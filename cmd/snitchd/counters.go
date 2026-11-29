@@ -7,34 +7,64 @@ import (
 	"github.com/norandom/snitch/internal/dns"
 )
 
-// Names in enum snitch_stat order (bpf/snitch.bpf.c): indices 0..3 are the program's own
-// counters, 4..7 its runtime contracts. Together they cover every snitch_stats slot.
-var (
-	egressCounterNames  = []string{"decisions", "addr_unreadable", "no_exe", "event_lost"}
-	egressContractNames = []string{"kill_slot", "control_slot", "rule_verdict", "mode"}
-	// dnsContractNames are the dns_stats entries after dns.StatsCount, in order.
-	dnsContractNames = []string{"name_shape", "dot_range"}
-)
+// A snitch_stats slot and the name the status serves it under.
+type egressSlot struct {
+	name     string
+	contract bool // a runtime contract: served under contracts; else under counters
+}
+
+// Every snitch_stats slot in enum snitch_stat order (bpf/snitch.bpf.c): the index here is the
+// slot, and index order is ABI. Each name carries its section instead of taking it from its
+// position in one list: owner_miss (slot 8) follows the four contracts and is still a counter.
+// The kernel leaves that slot at zero; the daemon serves its own count of owner misses under
+// the name (2.3).
+var egressSlots = []egressSlot{
+	{"decisions", false},       // 0: decide() reached the verdict chain
+	{"addr_unreadable", false}, // 1: the destination could not be read: allowed, no event
+	{"no_exe", false},          // 2: no executable file: program 0
+	{"event_lost", false},      // 3: the ring buffer was full: verdict stands, event missing
+	{"kill_slot", true},        // 4: contract, the kill slot is readable
+	{"control_slot", true},     // 5: contract, the control slot is readable
+	{"rule_verdict", true},     // 6: contract, a found rule's verdict is 1 or 2
+	{"mode", true},             // 7: contract, the mode is 0 or 1
+	{"owner_miss", false},      // 8: parked bytes the daemon could not bind to a program (desktop-split 5.4)
+}
+
+// dnsContractNames are the dns_stats entries after dns.StatsCount, in order.
+var dnsContractNames = []string{"name_shape", "dot_range"}
 
 // perCPULookup fills out with one value per CPU for a snitch_stats key.
 type perCPULookup func(key uint32, out *[]uint64) error
 
-// egressCounters sums each snitch_stats slot over the CPUs: totals since load (5.2). A failed
-// lookup makes the whole section unavailable, never zeros (5.5).
+// egressCounters sums every snitch_stats slot over the CPUs: totals since load (5.2). A failed
+// lookup of any slot makes the whole section unavailable, never zeros (5.5).
 func egressCounters(lookup perCPULookup) api.ProgramCounters {
-	n := len(egressCounterNames)
-	sums := make([]uint64, n+len(egressContractNames))
-	for i := range sums {
-		var perCPU []uint64
-		if err := lookup(uint32(i), &perCPU); err != nil {
+	out := api.ProgramCounters{Available: true, Counters: map[string]uint64{}, Contracts: map[string]uint64{}}
+	for slot, stat := range egressSlots {
+		sum, err := slotSum(lookup, uint32(slot))
+		if err != nil {
 			return unavailable("snitch_stats: " + err.Error())
 		}
-		for _, v := range perCPU {
-			sums[i] += v
+		if stat.contract {
+			out.Contracts[stat.name] = sum
+		} else {
+			out.Counters[stat.name] = sum
 		}
 	}
-	return api.ProgramCounters{Available: true,
-		Counters: named(egressCounterNames, sums[:n]), Contracts: named(egressContractNames, sums[n:])}
+	return out
+}
+
+// slotSum adds one snitch_stats slot's values over the CPUs.
+func slotSum(lookup perCPULookup, key uint32) (uint64, error) {
+	var perCPU []uint64
+	if err := lookup(key, &perCPU); err != nil {
+		return 0, err
+	}
+	var sum uint64
+	for _, v := range perCPU {
+		sum += v
+	}
+	return sum, nil
 }
 
 // dnsContractCounters reports the tap's contracts; an off tap is unavailable with the same

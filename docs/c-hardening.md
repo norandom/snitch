@@ -43,7 +43,9 @@ What they pin:
   record's `slots` array has `LEVELS_MAX * SLOTS_MAX` elements; `LABELS_MAX >= LEVELS_MAX`;
   `RR_MAX >= ADDRS_MAX`.
 - The counter maps: `SS_MAX` (8) and `ST_MAX` (13) equal the map sizes and the daemon's name
-  tables.
+  tables. (Amended 2026-11-29, desktop-split: `SS_MAX` is 9 since the owner-miss slot was
+  appended after the four contracts. The egress program never writes that slot; the daemon
+  serves its own count of owner misses under the name. `ST_MAX` is unchanged.)
 
 The `rules` trie is shared by both programs (the tap writes allow entries into the trie the
 egress program reads), so its key and value have exactly one definition: `bpf/rules_abi.h`,
@@ -125,7 +127,8 @@ The daemon has two kinds of failure and treats them differently:
 
 ## Compiler diagnostics (Req 1)
 
-Both `go:generate` lines in `internal/bpf/gen.go` compile with the extended set
+The `go:generate` lines in `internal/bpf/gen.go` — two when this was written, three since
+desktop-split added the owners iterator's on 2026-11-29 — compile with the extended set
 `-Wall -Werror -Wextra -Wshadow -Wvla -Wundef -Wpointer-arith -Wimplicit-fallthrough
 -Wstrict-prototypes -Wnull-dereference -Wconversion`. Any warning fails the generation.
 
@@ -158,8 +161,9 @@ of the analyzer, not for a known defect (Req 2).
 ## Regenerating the bindings so the check passes (Req 7.5)
 
 The bindings are the committed bpf2go output in `internal/bpf/` (the two `.o` objects and
-their generated `.go` files). Releases ship them as committed; no release step runs a C
-compiler (Req 7.7). After any change to `bpf/*.c`, `bpf/*.h` or the flags in `gen.go`:
+their generated `.go` files; three since desktop-split's owners iterator, 2026-11-29).
+Releases ship them as committed; no release step runs a C compiler (Req 7.7). After any
+change to `bpf/*.c`, `bpf/*.h` or the flags in `gen.go`:
 
 ```sh
 scripts/bindings-regen.sh --docker --write   # regenerate in the pinned image, write internal/bpf/

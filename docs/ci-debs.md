@@ -389,10 +389,11 @@ Coverage realities (R3.2):
   the traced build, the same command the pipeline's own go check runs, so the
   database covers what CI actually builds.
 - **The BPF C is traced** (since 2026-11-25, user decision; it was `build-mode: none`
-  before): `build-mode: manual`, and the traced build is an observation compile of both
-  programs with the runner's clang and libbpf headers, output to `/dev/null` — the compiler
-  observes, nothing it produces is kept; the committed bindings, checked byte for byte by the
-  pipeline's bindings check, are what ships. The flags are `internal/bpf/gen.go`'s without
+  before): `build-mode: manual`, and the traced build is an observation compile of all
+  three programs (the owners iterator since desktop-split, 2026-11-29) with the runner's
+  clang and libbpf headers, output to `/dev/null` — the compiler observes, nothing it
+  produces is kept; the committed bindings, checked byte for byte by the pipeline's
+  bindings check, are what ships. The flags are `internal/bpf/gen.go`'s without
   `-Werror` (the runner's libbpf 1.3 declares `bpf_d_path` without the const forky's 1.7 has;
   that warning must not stop the observation). Traced extraction replaces none-mode's inferred
   compilation units and its macro-accuracy caveat, which mattered most for `dns.bpf.c`, the

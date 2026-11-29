@@ -16,37 +16,81 @@ func perCPU(k uint32, out *[]uint64) error {
 	return nil
 }
 
+// egressNames lists the slots of one section of egressSlots, in slot order.
+func egressNames(contract bool) []string {
+	var names []string
+	for _, stat := range egressSlots {
+		if stat.contract == contract {
+			names = append(names, stat.name)
+		}
+	}
+	return names
+}
+
+// Slot 8 is owner_miss: a counter that follows the four contracts, summed from its own slot
+// (20*8+3) and served under counters, not contracts.
 func TestEgressCountersSumPerCPUInEnumOrder(t *testing.T) {
 	got := egressCounters(perCPU)
 	want := api.ProgramCounters{Available: true,
-		Counters:  map[string]uint64{"decisions": 3, "addr_unreadable": 23, "no_exe": 43, "event_lost": 63},
+		Counters:  map[string]uint64{"decisions": 3, "addr_unreadable": 23, "no_exe": 43, "event_lost": 63, "owner_miss": 163},
 		Contracts: map[string]uint64{"kill_slot": 83, "control_slot": 103, "rule_verdict": 123, "mode": 143}}
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("got %+v\nwant %+v", got, want)
 	}
 }
 
+// The names follow enum snitch_stat (bpf/snitch.bpf.c), whose index order is ABI: the slot of a
+// name is its index in the table, so the daemon reads the slot the kernel writes.
+func TestEgressNamesFollowTheEnum(t *testing.T) {
+	want := []string{"decisions", "addr_unreadable", "no_exe", "event_lost",
+		"kill_slot", "control_slot", "rule_verdict", "mode", "owner_miss"}
+	if len(egressSlots) != len(want) {
+		t.Fatalf("the table names %d slots, the enum %d", len(egressSlots), len(want))
+	}
+	for slot, stat := range egressSlots {
+		if stat.name != want[slot] {
+			t.Fatalf("slot %d is named %q in the table, %q in the enum", slot, stat.name, want[slot])
+		}
+	}
+	counters, contracts := egressNames(false), egressNames(true)
+	if !reflect.DeepEqual(counters, []string{"decisions", "addr_unreadable", "no_exe", "event_lost", "owner_miss"}) {
+		t.Fatalf("the counters of the status are %v", counters)
+	}
+	if !reflect.DeepEqual(contracts, []string{"kill_slot", "control_slot", "rule_verdict", "mode"}) {
+		t.Fatalf("the contracts of the status are %v", contracts)
+	}
+}
+
 func TestEgressCountersZeroKeepsEveryKey(t *testing.T) {
 	got := egressCounters(func(_ uint32, out *[]uint64) error { *out = []uint64{0, 0}; return nil })
-	if !got.Available || len(got.Counters) != 4 || len(got.Contracts) != 4 {
+	// five counters today: four from the kernel, owner_miss kept at zero by the kernel
+	if !got.Available || len(got.Counters) != 5 || len(got.Contracts) != 4 {
 		t.Fatalf("%+v", got)
 	}
-	for _, name := range egressContractNames {
+	if v, ok := got.Counters["owner_miss"]; !ok || v != 0 {
+		t.Errorf("owner_miss: %d present %v, want 0 present", v, ok)
+	}
+	for _, name := range egressNames(true) {
 		if v, ok := got.Contracts[name]; !ok || v != 0 {
 			t.Errorf("contract %s: %d present %v, want 0 present", name, v, ok)
 		}
 	}
 }
 
+// Every slot is read: a lookup that fails on any one of the nine makes the section unavailable
+// with no zeros. The ninth (owner_miss) is included, so a reader that stopped after the four
+// contracts would fail here.
 func TestEgressCountersUnreadable(t *testing.T) {
-	got := egressCounters(func(k uint32, out *[]uint64) error {
-		if k == 5 {
-			return errors.New("lookup failed")
+	for slot := range egressSlots {
+		got := egressCounters(func(k uint32, out *[]uint64) error {
+			if int(k) == slot {
+				return errors.New("lookup failed")
+			}
+			return perCPU(k, out)
+		})
+		if got.Available || got.Reason == "" || got.Counters != nil || got.Contracts != nil {
+			t.Fatalf("slot %d: an unreadable map must be unavailable with no zeros: %+v", slot, got)
 		}
-		return perCPU(k, out)
-	})
-	if got.Available || got.Reason == "" || got.Counters != nil || got.Contracts != nil {
-		t.Fatalf("an unreadable map must be unavailable with no zeros: %+v", got)
 	}
 }
 
@@ -105,14 +149,16 @@ func TestReadDNSContractsTail(t *testing.T) {
 	}
 }
 
-// The name tables cover snitch_stats exactly, so a slot added in the C fails here.
+// The name table covers snitch_stats exactly, so a slot added in the C fails here. Nine today:
+// SS_MAX in bpf/snitch.bpf.c counts four counters, four contracts and owner_miss.
 func TestEgressNamesMatchMapSize(t *testing.T) {
 	spec, err := bpf.LoadSnitch()
 	if err != nil {
 		t.Fatal(err)
 	}
-	if n, want := int(spec.Maps["snitch_stats"].MaxEntries), len(egressCounterNames)+len(egressContractNames); n != want {
-		t.Fatalf("snitch_stats has %d entries, the name tables %d", n, want)
+	n := int(spec.Maps["snitch_stats"].MaxEntries)
+	if n != len(egressSlots) || n != 9 {
+		t.Fatalf("snitch_stats has %d entries, the name table %d, the contract 9", n, len(egressSlots))
 	}
 }
 

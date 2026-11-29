@@ -6,6 +6,11 @@ package bpf
 // quotes and stay user headers.
 //go:generate go tool bpf2go -cc clang -cflags "-O2 -g -Wall -Werror -Wno-missing-declarations -Wextra -Wshadow -Wvla -Wundef -Wpointer-arith -Wimplicit-fallthrough -Wstrict-prototypes -Wnull-dereference -Wconversion" -target amd64 -type event -type rule_key -type exe_key -type control_state -type rule_val -type byte_count Snitch ../../bpf/snitch.bpf.c -- -isystem ../../bpf
 
+// The socket-owner iterator (desktop-split 5.4) is its own object, loaded and attached by the
+// daemon apart from the egress program. The same cflags as Snitch; -type owner is the record
+// it writes to its seq file.
+//go:generate go tool bpf2go -cc clang -cflags "-O2 -g -Wall -Werror -Wno-missing-declarations -Wextra -Wshadow -Wvla -Wundef -Wpointer-arith -Wimplicit-fallthrough -Wstrict-prototypes -Wnull-dereference -Wconversion" -target amd64 -type owner Owners ../../bpf/owners.bpf.c -- -isystem ../../bpf
+
 // v3 gives 32-bit subregister ops so the verifier tracks the bounded lengths read_qname proves.
 // Without it the load is rejected.
 //go:generate go tool bpf2go -cc clang -cflags "-O2 -g -Wall -Werror -Wno-missing-declarations -Wextra -Wshadow -Wvla -Wundef -Wpointer-arith -Wimplicit-fallthrough -Wstrict-prototypes -Wnull-dereference -Wconversion -mcpu=v3" -target amd64 -type dns_answer_record -type domain_key -type domain_val -type domain_slot -type resolver_key -type q_key -type q_val Dns ../../bpf/dns.bpf.c -- -isystem ../../bpf

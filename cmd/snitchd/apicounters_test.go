@@ -32,11 +32,32 @@ func TestFactsServeBothCounterSections(t *testing.T) {
 			}
 		}
 	}
-	if len(got.Egress.Contracts) != len(egressContractNames) || len(got.DNS.Contracts) != len(dnsContractNames) {
+	if len(got.Egress.Contracts) != len(egressNames(true)) || len(got.DNS.Contracts) != len(dnsContractNames) {
 		t.Fatalf("every contract name must be present: %+v", got)
 	}
-	if len(got.Egress.Counters) != len(egressCounterNames) {
+	if len(got.Egress.Counters) != len(egressNames(false)) {
 		t.Fatalf("egress counters: %+v", got.Egress.Counters)
+	}
+}
+
+// owner_miss (desktop-split 5.4) is served like the kernel's own counters, from the ninth
+// snitch_stats slot, which the kernel leaves at zero until the daemon serves its own count.
+func TestFactsServeOwnerMiss(t *testing.T) {
+	var logs []string
+	d := newAPIDaemon(t, sourceFlag, &logs)
+	d.api.egressStats = zeroPerCPU
+	got := d.facts().Counters
+	if got == nil || !got.Egress.Available {
+		t.Fatalf("the status reply must serve the egress counters: %+v", got)
+	}
+	if len(got.Egress.Counters) != 5 {
+		t.Fatalf("nine slots make five counters: %+v", got.Egress.Counters)
+	}
+	if v, ok := got.Egress.Counters["owner_miss"]; !ok || v != 0 {
+		t.Errorf("owner_miss: %d present %v, want 0 present", v, ok)
+	}
+	if _, ok := got.Egress.Contracts["owner_miss"]; ok {
+		t.Errorf("owner_miss is a counter, not a contract: %+v", got.Egress.Contracts)
 	}
 }
 

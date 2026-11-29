@@ -9,10 +9,11 @@ name: codeql
 # Matrix: go and c-cpp are traced (build-mode manual: init arms the trace observer and
 # the build step after it is what the database sees). go: setup-go runs before init so the
 # toolchain is on PATH, and the traced build is the pipeline's own `go build ./...`.
-# c-cpp (c-hardening follow-up, user decision 2026-11-25): an observation compile of both
-# BPF programs with the runner's clang and libbpf headers, output to /dev/null - the
-# compiler observes, it produces nothing that is kept (the committed bindings, checked
-# byte for byte by the pipeline's bindings check, are what ships). The flags are the
+# c-cpp (c-hardening follow-up, user decision 2026-11-25): an observation compile of all
+# three BPF programs (snitch, dns, and since desktop-split the owners iterator) with the
+# runner's clang and libbpf headers, output to /dev/null - the compiler observes, it
+# produces nothing that is kept (the committed bindings, checked byte for byte by the
+# pipeline's bindings check, are what ships). The flags are the
 # project's (internal/bpf/gen.go) without -Werror: the runner's libbpf 1.3 declares
 # bpf_d_path without the const forky's 1.7 has, a warning that must not stop the
 # observation. Traced extraction replaces none-mode's inferred compilation units and its
@@ -86,9 +87,12 @@ jobs:
       - name: Compile the BPF programs (traced, output discarded)
         if: matrix.language == 'c-cpp'
         run: |
-          flags="-target bpf -D__TARGET_ARCH_x86 -O2 -g -Wall -Wno-missing-declarations -Wextra -Wshadow -Wvla -Wundef -Wpointer-arith -Wimplicit-fallthrough -Wstrict-prototypes -Wnull-dereference -Wconversion -isystem bpf"
-          clang $flags -c bpf/snitch.bpf.c -o /dev/null
-          clang $flags -mcpu=v3 -c bpf/dns.bpf.c -o /dev/null
+          # An array hands clang one argument per flag, and shellcheck needs no directive for it.
+          # bash is the default shell of a run step; a flag with spaces would be quoted in the list.
+          flags=(-target bpf -D__TARGET_ARCH_x86 -O2 -g -Wall -Wno-missing-declarations -Wextra -Wshadow -Wvla -Wundef -Wpointer-arith -Wimplicit-fallthrough -Wstrict-prototypes -Wnull-dereference -Wconversion -isystem bpf)
+          clang "${flags[@]}" -c bpf/snitch.bpf.c -o /dev/null
+          clang "${flags[@]}" -c bpf/owners.bpf.c -o /dev/null
+          clang "${flags[@]}" -mcpu=v3 -c bpf/dns.bpf.c -o /dev/null
 
       - name: Perform CodeQL Analysis
         uses: github/codeql-action/analyze@v4

@@ -149,7 +149,7 @@ Rules for this spec:
     and names every index
   - Done when: `dagger call bindings` reports no difference, the layout test for the new
     record is green, and `go test ./cmd/snitchd ./internal/bpf` is green with nine counters
-  - _Boundary: bpf/owners.bpf.c, bpf/snitch.bpf.c (counter enum only), bpf/contract.h, .dagger/linters.go (cppcheck list), internal/bpf/gen.go, internal/bpf (generated), internal/bpf/abi_test.go, cmd/snitchd/counters.go (name table, positional split)_
+  - _Boundary: bpf/owners.bpf.c, bpf/snitch.bpf.c (counter enum only), bpf/contract.h, .dagger/linters.go (cppcheck list), internal/bpf/gen.go, internal/bpf (generated), internal/bpf/abi_test.go, cmd/snitchd/counters.go (name table, positional split), .github/workflows/codeql.yml (the traced observation compile names every BPF program), docs/ci-debs.md and docs/c-hardening.md (the counts and the "both programs" wording this task changes)_
   - _Requirements: 5.4_
 - [ ] 2.2 The table binds owners and stops saying unknown
   - Parked bytes can be bound to an owner after the fact, with an origin of `inbound` or
@@ -191,6 +191,7 @@ Rules for this spec:
   - Done when: with a stubbed iterator, tests show binding, the miss counter, the rate limit,
     `inbound` and `earlier` from a fixture socket table, and the unavailable state; the
     status verb prints the new line
+  - The API document's counter table gains the `owner_miss` row and the status type's comment names five egress counters
   - _Boundary: cmd/snitchd/owners.go, cmd/snitchd/owners_test.go, cmd/snitchd/counting.go, cmd/snitchd/counters.go, cmd/snitchd/api.go, cmd/snitchd/jobs_split.go, cmd/snitchd/daemon.go (one call), cmd/snitchd/follow.go, cmd/snitchd/ctl_status.go, internal/status/status.go, internal/status/status_split_test.go, internal/api/types.go, examples/api.md, docs/daemon.md, docs/frontends.md (fact line)_
   - _Depends: 2.1_
   - _Requirements: 5.3, 5.4_

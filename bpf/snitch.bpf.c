@@ -162,9 +162,10 @@ struct {
 	__type(value, struct byte_count);
 } bytes SEC(".maps");
 
-// The egress program's own counters: SS_* count what happens on the decision path, SC_* count
-// violated runtime contracts. Index order is ABI: the daemon names the slots by position, so a
-// new counter goes before SS_MAX and an existing one never moves.
+// The egress program's counters: the four SS_* before the contracts count what happens on the
+// decision path, SC_* count violated runtime contracts, and SS_OWNER_MISS is the daemon's count
+// of owner misses, a slot this program never writes (see the member). Index order is ABI, the
+// daemon names every slot by index: a new counter goes before SS_MAX, an old one never moves.
 enum snitch_stat {          /* index order is ABI */
 	SS_DECISIONS = 0,       /* decide() reached the verdict chain */
 	SS_ADDR_UNREADABLE,     /* destination could not be read: allowed, no event */
@@ -174,12 +175,17 @@ enum snitch_stat {          /* index order is ABI */
 	SC_CONTROL_SLOT,        /* contract: control slot readable */
 	SC_RULE_VERDICT,        /* contract: a found rule's verdict is 1 or 2 */
 	SC_MODE,                /* contract: mode is 0 or 1 */
+	/* Owner misses (desktop-split 5.4): parked bytes the daemon could not bind to a program.
+	 * A counter, not a contract, and a slot of this map so the status serves one set. Nothing
+	 * here writes it: the daemon counts its own misses and serves that count under this name,
+	 * so the slot reads zero from this program. Appended after the contracts; no slot moves. */
+	SS_OWNER_MISS,
 	SS_MAX
 };
 
 // The map below has SS_MAX entries and the daemon's name table one name per index: a counter
 // added or removed changes this number, the Go table and the bindings together.
-CONTRACT_CONST(SS_MAX == 8, "snitch_stats entries == SS_MAX == the daemon's 8 counter names");
+CONTRACT_CONST(SS_MAX == 9, "snitch_stats entries == SS_MAX == the daemon's 9 counter names");
 
 // Not pinned: counters mean nothing without the daemon that reads them. Per-CPU: the decision
 // path runs on every connect(), and one slot per CPU shares no cache line between CPUs.
