@@ -55,7 +55,10 @@ and `api`, and three views.
 - `snitch` binary: the packages pinned in `cmd/snitch/pins_test.go` plus `internal/popup`,
   `internal/spawn`, `internal/chart`, `internal/geomap`; `os/exec` only in `internal/spawn`.
 - Daemon: plus `github.com/oschwald/maxminddb-golang/v2` (only in `internal/geo`), `x/sys`
-  netlink for route lookups (only in `internal/tunnel`).
+  netlink for route lookups (only in `internal/tunnel`) and, since task 2.3 (2026-11-29), for
+  the read-only socket-diagnostics request of the owner lookup (only in `cmd/snitchd`: a
+  socket's cookie is not its inode, so the inbound-versus-earlier join is exact only through
+  `inet_diag_msg.idiag_cookie`; no destroy, no create).
 - `internal/tui`, `internal/chart`, `internal/geomap`, `internal/popup`, `internal/table`
   stay pure: no sockets, no `os`, no charm.land imports (only `internal/term` has those).
 - Front-end packages depend on `snitch (= version)` and nothing else hard.
