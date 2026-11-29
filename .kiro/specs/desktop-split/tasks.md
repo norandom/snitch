@@ -116,7 +116,7 @@ Rules for this spec:
     subscribe with the follow flag prints an event the stand-in emits
   - _Boundary: cmd/snitch/apiverb.go, cmd/snitch/apiverb_test.go, cmd/snitch/main.go, cmd/snitch/main_test.go (its verb list), cmd/snitch/pins_test.go, docs/tui.md (verb line)_
   - _Requirements: 12.2_
-- [ ] 1.7 The front-end guide and its runnable example
+- [x] 1.7 The front-end guide and its runnable example
   - `docs/frontends.md`: connect, read the state, subscribe, which events are questions (the
     policy in words), answer with a rule, find the operator, what a front end must never do,
     the daemon's last word, and the stability statement for documented facts
@@ -134,7 +134,7 @@ Rules for this spec:
     follows, other desktops use the terminal client and the front-end guide; `docs/tray.md`,
     `docs/ci-debs.md` and the steering files state the package split
   - Done when: the README's install section names the packages and links the guide
-  - _Boundary: README.md, docs/tray.md, docs/ci-debs.md, docs/development.md, .kiro/steering/*.md, CLAUDE.md, .dagger/pins.go and .dagger/smoke.go (comments only: the stale "six assets", "one deb" and "ten groups" wording)_
+  - _Boundary: README.md, docs/tray.md, docs/tui.md (the exit-codes row of `api`), docs/ci-debs.md, docs/development.md, .kiro/steering/*.md, CLAUDE.md, .dagger/pins.go and .dagger/smoke.go (comments only: the stale "six assets", "one deb" and "ten groups" wording)_
   - _Depends: 1.7_
   - _Requirements: 11.5, 12.6_
 
@@ -679,3 +679,12 @@ Rules for this spec:
   tests live in `apiverb_end_test.go` (in the boundary by the controller's ruling), and
   anything new for this verb goes into a new file. A signal exits 1 in the request phase and
   0 in the follow phase; the signal notifier is an injected dependency of the verb.
+- 1.7: closed after two review rounds (round 1: the example's local-network check answered
+  "not local" for every IPv4-mapped address, because its `case` branch recursed and then fell
+  through to `return 1`; a durable pin now compares the check with `ask.Local` over the same
+  address lists, which also caught a zoned address) and with the deb lane green on both
+  distributions at 0604c5d: group 15 shows the example, with only the base installed,
+  displaying the state, being asked about `curl` to 8.8.4.4, answering `b`, and the daemon
+  recording exactly one deny rule. `cmd/snitch/guide_test.go` is at 292 lines. The example
+  rejects a zoned address as "not an address" before its local check (the daemon emits no
+  zones).
