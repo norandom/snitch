@@ -1,4 +1,39 @@
-# Handover — v1.0.0 shipped (2026-11-26)
+# Handover — desktop-split, increment 1 done (2026-11-29)
+
+State: local `main` at 271a25f is far ahead of `origin/main` (a6a3758). The spec
+`desktop-split` (`.kiro/specs/desktop-split/`, 52 sub-tasks in 7 increments) is being
+implemented through the kiro-impl loop: one implementer and one independent reviewer per
+sub-task, fresh evidence before every tick, a deb-lane run from a private clone for every
+packaging change. Nothing of it is pushed; pushes, tags and releases are the operator's.
+
+## desktop-split: done, decisions, next
+
+- Done: increment 1 (tasks 1.1-1.8). `snitch` is the headless base (no desktop file,
+  recommends only bpftool) and `snitch-kde` the Plasma tray package, built from one package
+  table in `.dagger/deb.go`. The smoke proves the base alone, the upgrade from the released
+  1.2.0 package (pinned by its sidecar's digest), the KDE package (removal takes the
+  autostart entry away, installing again brings it back), lintian per package file and the
+  front-end example; the lane is green on both distributions at 0604c5d. The release
+  workflow publishes eight assets from one list. `snitch api`, the front-end guide
+  (`docs/frontends.md`) and `scripts/frontend-example.sh` exist; the install docs state the
+  split. A release of increment 1 would be 1.3.0.
+- Operator decisions on record (2026-11-28 and 29): the plan was approved as written after
+  six review rounds; the inbound byte counter stays gated (tasks 6.14-6.16 carry `_Blocked:`;
+  10.1 ships as sent bytes until a go); the KDE autostart entry is a REGULAR FILE and
+  `snitch-kde` ships no maintainer script (a conffile survives remove, and one a script
+  deleted is not restored on reinstall).
+- In progress: increment 2, every connection names its program (2.1 the socket-owner
+  iterator `bpf/owners.bpf.c`, 2.2-2.6 the daemon and the clients, 2.7 a root check).
+- Waiting on the operator: the root checks of 2.7 (later 3.4) on the dev VM in monitor mode,
+  the host checks of 7.3 on chandali and on a Hyprland host, and a go for the inbound
+  counter if it is wanted.
+- Controller notes: the scratch tag for lane runs is `v1.3.0-split` (above 1.2.0 for the
+  upgrade group and above 1.3.0 for the KDE package's `Breaks`); the smoke's fetch of the
+  1.2.0 deb is bounded and retried since 437beea; `TestEmitNeverBlocks` (internal/api)
+  remains a known flake under load; five pipeline comments still say "eight-check lint
+  contract" (task 7.1).
+
+## Earlier handover: v1.0.0 shipped (2026-11-26), last updated 2026-11-28
 
 State: everything is pushed, `main` = `origin/main` at 9b58507, working tree clean. CI green
 on 9b58507 (lint + codeql). Tag `v1.0.0` released 2026-11-26 09:21Z: release run 45789808716 all
