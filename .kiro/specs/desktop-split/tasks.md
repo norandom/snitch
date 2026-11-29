@@ -783,3 +783,4 @@ Rules for this spec:
   `RESULT monitor-run exit 0`. A FAIL names its check and the evidence; O1 prints the
   iterator's reason in full when it did not load. Not provable without root: that byte
   counting sees loopback, the iterator's first load and walk, the live socket-cookie join.
+  The pipeline's whole lint set is green on 993cd79 (shellcheck over the new helper included).
