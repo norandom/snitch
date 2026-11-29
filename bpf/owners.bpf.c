@@ -38,7 +38,9 @@
 // record informs the daemon; it decides nothing.
 //
 // Not verified on a kernel yet. Compiling under -Werror proves the source and the ABI test
-// proves the object's BTF; the first load is the operator's root check (task 2.7).
+// proves the object's BTF; the first load is the operator's root check (task 2.7). Its first
+// run was rejected by the verifier (a reload of ctx->file after its null check, see
+// owner_of_file); the second run is the proof of the fix.
 #include <vmlinux.h>
 #include <bpf/bpf_helpers.h>
 #include <bpf/bpf_core_read.h>
@@ -112,9 +114,20 @@ SEC("iter/task_file")
 int owner_of_file(struct bpf_iter__task_file *ctx)
 {
 	// The kernel calls this for every open file of every task; only a socket file emits.
-	if (!ctx->task || !ctx->file)
+	// In this context ctx->task and ctx->file are pointers the verifier sees as possibly
+	// NULL (PTR_TO_BTF_ID_OR_NULL), and only the register a null check tested is refined.
+	// Each field is therefore read from the context once, checked, and used only through its
+	// local: the empty asm hides each local from the optimizer after its check (the kernel's
+	// OPTIMIZER_HIDE_VAR idiom), so clang cannot rematerialise a second, unchecked load of
+	// the field (the first root check, 2.7, was rejected for exactly that reload:
+	// "R3 pointer arithmetic on ptr_or_null_ prohibited, null-check it first").
+	struct task_struct *task = ctx->task;
+	struct file *file = ctx->file;
+	if (!task || !file)
 		return 0;
-	struct socket *sock = socket_of(ctx->file);
+	asm volatile("" : "+r"(task));
+	asm volatile("" : "+r"(file));
+	struct socket *sock = socket_of(file);
 	if (!sock)
 		return 0;
 	struct owner o = {};
@@ -125,8 +138,8 @@ int owner_of_file(struct bpf_iter__task_file *ctx)
 	if (sk)
 		BPF_CORE_READ_INTO(&o.cookie, sk, __sk_common.skc_cookie.counter);
 	// tgid is a pid_t that is never negative: its four bytes are the process id as they are.
-	BPF_CORE_READ_INTO(&o.pid, ctx->task, tgid);
-	exe_identity(ctx->task, &o);
+	BPF_CORE_READ_INTO(&o.pid, task, tgid);
+	exe_identity(task, &o);
 	// A write the seq file cannot take (it overflowed) is handled by the kernel, which retries
 	// this same (task, file) with a bigger buffer. The program returns 0 either way: an
 	// iterator's return value carries nothing.
