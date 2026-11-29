@@ -156,7 +156,7 @@ func passThrough(ctx context.Context, d apiDeps, o apiOptions, lines []string, s
 	if err != nil {
 		return fmt.Errorf("cannot reach the daemon: %w", err)
 	}
-	defer conn.Close()
+	defer func() { _ = conn.Close() }()
 	if err := checkAPIPeer(conn, d.peer); err != nil {
 		return err
 	}
