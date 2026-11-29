@@ -235,7 +235,7 @@ Rules for this spec:
   - _Blocked: awaiting the operator's run. The step is committed (993cd79); run on the dev VM: `cd /home/mc/Source/snitch && sudo scripts/root-checks.sh --at 993cd79` and paste the output into the Implementation Notes._
 
 - [ ] 3. Increment 3: the process trace
-- [ ] 3.1 The trace in the kernel event, decoded
+- [x] 3.1 The trace in the kernel event, decoded
   - The event record gains eight ancestor slots, a length and a cut flag; a bounded,
     lock-free walk fills them after the verdict is fixed and only for a reserved record; a
     failed read ends the walk; the ring buffer doubles; size and offset contracts updated;
@@ -784,3 +784,18 @@ Rules for this spec:
   iterator's reason in full when it did not load. Not provable without root: that byte
   counting sees loopback, the iterator's first load and walk, the live socket-cookie join.
   The pipeline's whole lint set is green on 993cd79 (shellcheck over the new helper included).
+- 3.1: closed with the review's APPROVED on round 1 (confirmed again after a follow-up that
+  reads the inode pointer once per ancestor) and the pipeline's lint set green on 7d28004,
+  bindings check included. On record: `struct event` is 472 bytes (`trace` 336, `trace_len`
+  464, `trace_cut` 465, `pad` 466) and `struct trace_slot` 16; the walk runs only inside the
+  reserved block after the verdict, and in the object the ordered effects before the reserve
+  are identical to the previous commit's and only the file release and the return are
+  reachable after the submit; it costs eight CO-RE reads per ancestor (67 per full event
+  with the cut check) and a 312-byte frame of the 512 the verifier allows; the ring is 2 MiB
+  and every map's entry count is pinned (`internal/bpf/maps_abi_test.go`); `traceOf` exposes
+  the raw slots, clamped to eight. Not provable without a load (the first is 3.4's root
+  check): that the verifier accepts the walk, and two mutations no test catches, the
+  zeroing of the slots removed and the cut flag inverted. For 3.2: slots carry kernel
+  tgids (the host pid namespace); an ancestor whose identity read fails is dropped and ends
+  the walk, the event going out with the slots so far (6.6). The two "not loaded yet"
+  comments in `bpf/snitch.bpf.c` go stale once 3.4 passes.
