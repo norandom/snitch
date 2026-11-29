@@ -49,7 +49,7 @@ func (c *Snitch) Golangci(
 }
 
 // Cppcheck is the C linter layer: cppcheck 2.22.0-1 and libbpf-dev's
-// headers (1:1.7.0-1) at the exact apt versions, in the pinned
+// headers (1:1.8.0-1) at the exact apt versions, in the pinned
 // debian:forky container, over the three BPF C sources with the
 // committed invocation (cppcheckArgs) and the committed suppressions
 // (bpf/cppcheck-suppressions.txt). cppcheck loads no project

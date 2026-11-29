@@ -122,9 +122,15 @@ const (
 	// same candidate the Debian tracker lists for the suite. The epoch
 	// (1:) is written out on purpose - apt pins compare full versions,
 	// and a bare 1.7.0-1 would simply not match the package version -
-	// so an archive move (libbpf 1.8.0) fails the install loudly, the
-	// same reviewable moment as cppcheck.
-	aptLibbpfDev = "libbpf-dev=1:1.7.0-1"
+	// so an archive move fails the install loudly, the same reviewable
+	// moment as cppcheck. That moment came on 2026-11-29: forky replaced
+	// 1:1.7.0-1 with 1:1.8.0-1 (apt-cache madison in debian:forky) and
+	// the lint workflow's linters job failed at this install. The pin
+	// moved with it. Only the linter's headers move: the bindings are
+	// still compiled against libbpf-dev 1:1.7.0-1 from the dated
+	// snapshot (scripts/bindings-regen.sh), so the committed objects and
+	// their byte-for-byte check are untouched.
+	aptLibbpfDev = "libbpf-dev=1:1.8.0-1"
 
 	// The TLS root bundle for the actionlint host container (checks.go
 	// installs it): the ubuntu:26.04 base image ships without it - the
