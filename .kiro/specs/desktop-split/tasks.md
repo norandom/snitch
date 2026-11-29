@@ -218,12 +218,12 @@ Rules for this spec:
   - Done when: `go test ./internal/table ./internal/tui` is green with the updated goldens
   - _Boundary: internal/table/tree.go, internal/table/egress.go, internal/table/origin.go, internal/table/store.go (the store key carries the origin, so a program's inbound and earlier rows stay apart), internal/tui/origin.go, internal/tui/feed.go (one call), internal/tui/overview.go and graph.go (one call each: the places that title a row `unknown`), their tests, docs/tui.md (the `unidentified` row and the origin marks), goldens_
   - _Requirements: 5.2, 5.3_
-- [ ] 2.6 (P) The tray shows paths and the unidentified row
+- [x] 2.6 (P) The tray shows paths and the unidentified row
   - The tray's menu and questions name programs the same way
   - Done when: `go test ./internal/tray` is green with a path-named and an unidentified entry
   - _Boundary: internal/tray, internal/ask/label.go (the one naming rule, beside the label's constant; `table.Label` delegates to it), internal/table/origin.go (the delegation), their tests_
   - _Depends: 2.2, 2.5_
-  - _Requirements: 5.2_
+  - _Requirements: 5.2, 5.3_
 - [ ] 2.7 The owners root check on the dev VM, run by the operator
   - `scripts/root-checks.sh` gains a monitor-mode step: a listener answering a client and a
     connection opened before the daemon started; it asserts the owners iterator is loaded
@@ -762,3 +762,12 @@ Rules for this spec:
   `[ ]` because a rule has no destination to match for them; every path-less program shares
   one row titled by its latest process name; a long process name is middle-elided in the
   graph at 80 columns, as long paths are. The naming rule moved to `internal/ask` in 2.6.
+- 2.6: closed with the review's APPROVED on round 1 and the pipeline's lint set green on
+  ca4c402. On record: the one naming rule is `ask.Label(program, path, comm)` in
+  `internal/ask/label.go` (the label's home, which the tray, the table and the popup import);
+  `table.Label` delegates and sanitises the whole label; the rule returns a plain string
+  because `internal/ask` imports `internal/api` types only. The tray's menu has no
+  per-program rows, so only its question notes changed. For 4.4 (the popup): a terminal
+  must wrap `ask.Label` and every process name in `clean.Text`, as `label.go`'s header says;
+  a notification need not. For 7.1: the package doc of `internal/ask/question.go` lists the
+  package's files without `label.go`.
