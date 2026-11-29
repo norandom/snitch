@@ -50,7 +50,7 @@ func (d *daemon) onRecord(raw []byte) {
 	exe := onceExe(exeOf)
 	fmt.Println(describe(&e, snap, exe, name))
 	if d.emit != nil {
-		d.emit(toEvent(&e, snap, exe, time.Now(), fixed))
+		d.emit(withTrace(toEvent(&e, snap, exe, time.Now(), fixed), &e, snap, exeOf))
 	}
 	if e.Verdict == verdictAllowMonitor && d.sink != nil {
 		d.sink(observation(&e, snap, exe, time.Now(), name))

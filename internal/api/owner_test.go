@@ -1,6 +1,7 @@
 package api
 
 import (
+	"reflect"
 	"sync"
 	"testing"
 	"time"
@@ -66,7 +67,7 @@ func TestOwnerBindLateKeepsAllBytes(t *testing.T) {
 	checkBound(t, tb, 7, sshdInbound, 323)
 	want := Entry{Program: "sshd", Path: "/usr/sbin/sshd", FirstSeen: stamp(c.now()), LastSeen: stamp(c.now()),
 		BytesSent: 323, Rate: 32.3, Origin: OriginInbound}
-	if row := onlyRow(t, tb.Changed(time.Time{})); row != want {
+	if row := onlyRow(t, tb.Changed(time.Time{})); !reflect.DeepEqual(row, want) {
 		t.Fatalf("the bound row\n got %+v\nwant %+v", row, want)
 	}
 	c.advance(time.Second)

@@ -23,7 +23,9 @@ var verdictWire = [...]string{"allow-monitor", "allow-rule", "deny-rule", "deny-
 // "unknown" (a program outside the rules file, for older clients); the path is the event's as
 // exePath resolves it (what the kernel wrote, else /proc, else what the cache remembers for the
 // executable), else "". A rule reference needs a rule the snapshot knows: an id from a rule set
-// a reload just replaced is no reference.
+// a reload just replaced is no reference. The trace is named beside it (withTrace, trace.go):
+// an ancestor is asked of /proc by its own pid when the daemon does not remember its
+// executable, which the once-read delegate cannot give (it answers for the connecting pid).
 func toEvent(e *snitchbpf.SnitchEvent, snap *snapshot, exe func(uint32) string, now time.Time, nameOf func(netip.Addr, uint32) string) api.Event {
 	contract.Require(e != nil && exe != nil, "toEvent needs the event and the exe fallback")
 	contract.Require(!now.IsZero(), "an event carries its time")

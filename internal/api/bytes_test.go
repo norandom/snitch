@@ -1,6 +1,7 @@
 package api
 
 import (
+	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -105,7 +106,7 @@ func TestOwnerBindOutsideProgramStaysUnknownWithItsPath(t *testing.T) {
 	row := onlyRow(t, tb.Changed(time.Time{}))
 	want := Entry{Program: UnknownProgram, Path: "/opt/bin/tool", FirstSeen: stamp(t0), LastSeen: stamp(t0),
 		BytesSent: 70, Rate: 7, Origin: OriginEarlier}
-	if row != want {
+	if !reflect.DeepEqual(row, want) { // a row carries a trace (a slice): not comparable with ==
 		t.Fatalf("the bound row\n got %+v\nwant %+v", row, want)
 	}
 	b := string(Encode(row))

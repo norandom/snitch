@@ -34,6 +34,8 @@ type Key struct {
 type entry struct {
 	name                     string
 	comm                     string // the process name of the most recent event that carries one
+	trace                    []TraceStep
+	traceCut                 bool // the trace of the most recent event that carries one, and whether it was cut
 	key                      Key
 	buckets                  window
 	allow, deny, bytes       uint64
@@ -96,7 +98,8 @@ func protoName(p uint8) string {
 func isDeny(verdict string) bool { return strings.HasPrefix(verdict, "deny") }
 
 // Observe records a decision. fresh is true when the key is new, the last event is at least
-// Dedupe old, or the verdict changed; a duplicate only updates counts and times (Req 2.2).
+// Dedupe old, or the verdict changed; a duplicate only updates counts and times (Req 2.2). The
+// row takes the event's name, process name and trace when the event carries them.
 func (t *Table) Observe(e Event) (fresh bool) {
 	now := t.now()
 	t.mu.Lock()
@@ -115,6 +118,9 @@ func (t *Table) Observe(e Event) (fresh bool) {
 	}
 	if e.Comm != "" {
 		en.comm = e.Comm
+	}
+	if len(e.Trace) > 0 {
+		en.trace, en.traceCut = e.Trace, e.TraceCut
 	}
 	en.record(e.Verdict, now)
 	t.touch(en, now)
@@ -241,5 +247,5 @@ func (en *entry) view(now time.Time) Entry {
 		Protocol: protoName(en.key.Proto), AllowCount: en.allow, DenyCount: en.deny,
 		FirstSeen: stamp(en.first), LastSeen: stamp(en.lastActive), LastAllowed: stamp(en.lastAllowed),
 		LastBlocked: stamp(en.lastBlocked), BytesSent: en.bytes, Rate: en.buckets.rate(now), Verdict: en.verdict,
-		Origin: en.key.Origin, Comm: en.comm}
+		Origin: en.key.Origin, Comm: en.comm, Trace: en.trace, TraceCut: en.traceCut}
 }

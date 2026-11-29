@@ -374,8 +374,9 @@ nobody could name). It has no path and no address, so it never collides with an 
 executable's entry, which carries its path, and it carries `origin: "unresolved"`. Clients
 show it as `unidentified`; the program value on the wire stays `unknown`.
 
-Two optional facts close an entry (Req 5.3); a row that needs neither sends neither, and both
-come after `verdict`, so every older field keeps its place:
+Four optional facts close an entry: `origin` and `comm` (Req 5.3), then the trace (Req 6.4). A
+row that needs none sends none, and they come after `verdict`, so every older field keeps its
+place:
 
 * `origin` marks a row whose bytes were booked without an event, because the daemon looked the
   socket's owner up instead of seeing it connect: `inbound` for a connection a peer opened
@@ -392,6 +393,11 @@ come after `verdict`, so every older field keeps its place:
   none. A row whose `path` is empty is shown as `unidentified` with its `comm`: besides the
   `unknown` row, that is an event whose executable the kernel could not determine (the
   `no_exe` counter), which has nothing else.
+* `trace` and `traceCut` are the process trace of the row's most recent event that carries one,
+  exactly as that event carried it ([event](#event)): the ancestors of the connecting process,
+  nearest first, and whether the kernel cut the chain at its depth. A row of bytes booked
+  without an event, every row with an `origin`, sends none; an event without a trace does not
+  erase the trace of the event before it, as with `comm`.
 
 ```json
 {"program": "sshd", "path": "/usr/sbin/sshd", "addr": "", "port": 0, "protocol": "", "allowCount": 0, "denyCount": 0, "firstSeen": "2026-10-11T11:50:04Z", "lastSeen": "2026-10-11T11:59:58Z", "lastAllowed": "", "lastBlocked": "", "bytesSent": 4096, "rate": 0, "verdict": "", "origin": "inbound"}
@@ -399,6 +405,10 @@ come after `verdict`, so every older field keeps its place:
 
 ```json
 {"program": "unknown", "path": "", "addr": "10.1.2.3", "port": 443, "protocol": "tcp", "allowCount": 2, "denyCount": 0, "firstSeen": "2026-10-11T11:58:02Z", "lastSeen": "2026-10-11T12:00:01Z", "lastAllowed": "2026-10-11T12:00:01Z", "lastBlocked": "", "bytesSent": 0, "rate": 0, "verdict": "allow-monitor", "comm": "agent"}
+```
+
+```json
+{"program": "unknown", "path": "/usr/bin/curl", "addr": "203.0.113.7", "port": 443, "protocol": "tcp", "allowCount": 0, "denyCount": 4, "firstSeen": "2026-10-11T11:58:02Z", "lastSeen": "2026-10-11T12:00:07Z", "lastAllowed": "", "lastBlocked": "2026-10-11T12:00:07Z", "bytesSent": 0, "rate": 0, "verdict": "deny-default", "comm": "curl", "trace": [{"pid": 4100, "program": "npm", "path": "/usr/bin/node"}, {"pid": 3990, "path": "/usr/bin/bash"}, {"pid": 3801, "path": "/usr/bin/konsole"}]}
 ```
 
 ### subscribe
@@ -587,6 +597,40 @@ The seven verdicts:
 | `allow-stale` | the daemon's heartbeat is stale: the kernel allows everything (fail-safe 3) | null |
 | `allow-kill` | the kill switch is set: the kernel allows everything (fail-safe 4) | null |
 
+Two optional facts close an event (Req 6.1-6.3); an event without a trace sends neither, and
+both come after `cookie`, so every older field keeps its place. The trace tells which process
+tree started the connection, so a build tool's `curl` is told from one nobody started:
+
+* `trace` is the chain of ancestor processes of the connecting process, nearest first: from the
+  parent of the connecting process upward, each captured at the moment of the decision, at most
+  eight (the kernel's fixed depth). The connecting process itself is the event (`pid`, `comm`,
+  `path`); the trace starts above it. The kernel records each ancestor with the identity of its
+  executable (inode and device), and the daemon names the ancestor by that identity: `program`
+  is the configured name of a program the rules file maps the executable to, and `path` is the
+  executable's path as the daemon remembers it for that identity, read from `/proc` when the
+  daemon first meets the executable while the ancestor lives. So an ancestor the daemon
+  remembers is still named after it exited (Req 6.2), and one whose executable the daemon did
+  not learn of while it lived keeps its pid, with its `program` when it has one. `program` is
+  by the identity the kernel read; `path` comes from `/proc` by the pid on that one read, which
+  is not compared with the identity, so a pid reused or exec'd since the decision gives the
+  step the path of another executable. A step is `{"pid": N}` alone for an ancestor nobody
+  could name: nothing is invented. `pid` is the ancestor's process id in the daemon's own pid
+  namespace, the host's.
+* `traceCut` is `true` when the chain goes on above the last step: the kernel stopped at the
+  fixed depth. It is absent for a chain that ended by itself and for an event without a trace.
+
+An event has no trace when the kernel could not capture it (the event is served all the same,
+Req 6.6) or when the process has no ancestor to list: a process directly under init, as the
+main process of a system service is, has none, because the chain stops at init.
+
+```json
+{"type": "event", "id": 0, "time": "2026-10-11T12:00:07Z", "program": "unknown", "path": "/usr/bin/curl", "pid": 4121, "ppid": 4100, "comm": "curl", "addr": "203.0.113.7", "port": 443, "protocol": "tcp", "verdict": "deny-default", "rule": null, "hook": "connect", "cookie": 4242, "trace": [{"pid": 4100, "program": "npm", "path": "/usr/bin/node"}, {"pid": 3990, "path": "/usr/bin/bash"}, {"pid": 3801, "path": "/usr/bin/konsole"}]}
+```
+
+```json
+{"type": "event", "id": 0, "time": "2026-10-11T12:00:09Z", "program": "unknown", "path": "/usr/bin/curl", "pid": 5120, "ppid": 5119, "comm": "curl", "addr": "203.0.113.7", "port": 80, "protocol": "tcp", "verdict": "deny-default", "rule": null, "hook": "connect", "cookie": 4243, "trace": [{"pid": 5119, "path": "/usr/bin/make"}, {"pid": 5118, "path": "/bin/sh"}, {"pid": 5117, "path": "/usr/bin/python3"}, {"pid": 5116, "path": "/bin/sh"}, {"pid": 5115, "path": "/usr/bin/ninja"}, {"pid": 5114, "path": "/bin/sh"}, {"pid": 5113, "path": "/usr/bin/cmake"}, {"pid": 5112, "path": "/usr/bin/bash"}], "traceCut": true}
+```
+
 ### summary
 
 Every 2 s, the table rows that changed since the last summary (the same `Entry` shape as a
@@ -648,7 +692,8 @@ a field maps, the API keeps the name, so the TUI's views port field for field:
 | `ipAddress` | `addr` | |
 | `port`, `protocol` | `port`, `protocol` | `protocol` is `tcp` / `udp` |
 | `statistics.bytesReceived` | none | egress only (fail-safe 1) |
-| `viaExecutable` | none | the process trace comes with the popups spec |
+| `viaExecutable` | `trace` | the process tree that started the connection, nearest first: an array of steps, each a `pid` with the ancestor's `program` and `path` when the daemon could name it; the example is under [event](#event) |
+| none | `traceCut` | `true` when the chain goes on above the last of the eight steps a trace holds; the example is under [event](#event) |
 | `remoteName` | `name` | optional; matched rule name, else the most recently learned name |
 
 ## Limits and timing

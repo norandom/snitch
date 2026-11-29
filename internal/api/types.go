@@ -93,6 +93,12 @@ type Event struct {
 	Rule     *RuleRef  `json:"rule"`     // null unless a rule decided
 	Hook     string    `json:"hook"`     // connect | sendmsg
 	Cookie   uint64    `json:"cookie"`
+	// Trace is the chain of ancestor processes that started the connection, nearest first
+	// (TraceStep, facts.go); TraceCut says the chain goes on above the last step (Req 6.3).
+	// Both come last so every field above keeps its name, type, meaning and place in the
+	// encoding; an event without a trace sends neither (Req 6.6).
+	Trace    []TraceStep `json:"trace,omitempty"`
+	TraceCut bool        `json:"traceCut,omitempty"`
 }
 
 // RuleRef names the rule behind a verdict.
@@ -127,6 +133,10 @@ type Entry struct {
 	// encoding; a row that needs neither sends neither.
 	Origin string `json:"origin,omitempty"`
 	Comm   string `json:"comm,omitempty"`
+	// Trace and TraceCut are the trace of the row's most recent event that carries one, as
+	// that event carried it (Req 6.4); they close the row.
+	Trace    []TraceStep `json:"trace,omitempty"`
+	TraceCut bool        `json:"traceCut,omitempty"`
 }
 
 // Summary carries the entries changed since the last one ("summary", id 0).

@@ -1,6 +1,7 @@
 package api
 
 import (
+	"reflect"
 	"testing"
 	"time"
 
@@ -80,7 +81,7 @@ func TestTableCountsAndTimes(t *testing.T) {
 	want := Entry{Program: "curl", Path: "/usr/bin/curl", Addr: "1.1.1.1", Port: 443, Protocol: "tcp",
 		AllowCount: 2, DenyCount: 1, FirstSeen: stamp(t0), LastSeen: stamp(t0.Add(2 * time.Second)),
 		LastAllowed: stamp(t0.Add(time.Second)), LastBlocked: stamp(t0.Add(2 * time.Second)), Verdict: "deny-default"}
-	if len(got) != 1 || got[0] != want {
+	if len(got) != 1 || !reflect.DeepEqual(got[0], want) {
 		t.Fatalf("Changed:\n got %+v\nwant %+v", got, want)
 	}
 	if stamp(t0) != "2026-10-11T12:00:00Z" || stamp(time.Time{}) != "" {

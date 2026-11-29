@@ -76,7 +76,7 @@ change. It carries the new `mode`, `trial` and `kept`, `rulesChanged` (`true` wh
 announces a reload) and the daemon's own `reason`. The line says that something changed; read
 `status` (or `rules`) again for the rest.
 
-The rows of a `snapshot` and of a `summary` carry two optional facts
+The rows of a `snapshot` and of a `summary` carry optional facts
 ([the reference, `snapshot`](../examples/api.md#snapshot)). `origin` is on a row whose bytes
 the daemon booked without an event, because it looked the socket's owner up instead of seeing
 it connect: `inbound` (a connection a peer opened), `earlier` (a socket that existed before
@@ -85,7 +85,9 @@ port or protocol, and a program's `inbound` row and its `earlier` row are two ro
 `comm` is the process name of the row's most recent event that carries one. Show a row whose
 `path` is empty as `unidentified`, with its `comm` when it has one: that is the
 `origin: "unresolved"` row and the row of an event whose executable the kernel could not
-determine. An older daemon sends neither fact, and a row that needs neither sends neither.
+determine. `trace` and `traceCut` are the process trace of the row's most recent event that
+carries one, as an event's ([below](#subscribe)). A daemon older than a fact does not send it,
+and a row that needs none sends none.
 
 ## Subscribe
 
@@ -103,6 +105,20 @@ connection continuously - each connection has a queue of 1024 messages, and what
 is dropped, not delayed. The daemon sends the same event (same program, destination, protocol
 and port, same verdict) once per 10 s, so one connection is reported once in that window, not
 constantly.
+
+An `event` line carries the process trace as two optional facts
+([the reference, `event`](../examples/api.md#event)). `trace` is the chain of ancestor
+processes that started the connection, nearest first, at most eight steps: each is
+`{"pid": N}` with the ancestor's `program` (a configured name) and `path` when the daemon could
+name it, and the pid alone when nobody could; nothing is invented. The connecting process is
+the event itself (`pid`, `comm`, `path`); the trace starts with its parent. `traceCut` is
+`true` when the chain goes on above the last step. Show a question's trace as the ancestry of
+its connection, innermost first, with a mark for a cut; a row carries the trace of its most
+recent event that has one, to show beside the row. An older daemon sends neither fact, and an
+event without a trace sends neither: show nothing for it. That is not only a kernel that could
+not capture the chain (the event is complete all the same): a process directly under init, as
+the main process of a system service is, has no ancestor above pid 1 to list, because the
+chain stops at init.
 
 When the daemon is gone the connection ends; the tray reconnects on its own, waiting 1 s the
 first time and at most 30 s, and asks for the state again as soon as it is back.
@@ -438,9 +454,10 @@ exit 1
 
 Everything this guide names keeps its name, its type and its meaning within a major version:
 the five requests above with their fields; the `event` fields a question is built from
-(`program`, `path`, `addr`, `name`, `port`, `protocol`, `verdict`); the `state` line's fields;
-the `status` facts named under [Read the state](#read-the-state); the row facts `origin` and
-`comm`; the operator file's rules; and the seven verdicts with which of them ask.
+(`program`, `path`, `addr`, `name`, `port`, `protocol`, `verdict`); the `event` facts `trace`
+and `traceCut`; the `state` line's fields; the `status` facts named under
+[Read the state](#read-the-state); the row facts `origin`, `comm`, `trace` and `traceCut`;
+the operator file's rules; and the seven verdicts with which of them ask.
 
 A new fact is always optional, and an absent fact means an older daemon: treat it as not
 reported, as a front end already does with `hook`, `dns` and `counters`. When the API gains or

@@ -4,6 +4,7 @@ package ask
 
 import (
 	"net/netip"
+	"reflect"
 	"testing"
 
 	"github.com/norandom/snitch/internal/api"
@@ -39,12 +40,13 @@ func TestFromVerdictsAndScopes(t *testing.T) {
 				t.Fatalf("%s scope %d: ok %v, want %v", c.verdict, s.scope, ok, s.want)
 			}
 			if !ok {
-				if q != (Question{}) {
+				// an event carries a trace (a slice): a question is compared field by field
+				if !reflect.DeepEqual(q, Question{}) {
 					t.Fatalf("%s scope %d: question %+v without ok", c.verdict, s.scope, q)
 				}
 				continue
 			}
-			if q.Blocked != c.blocked || q.Event != ev || q.Key != keyOf(ev) {
+			if q.Blocked != c.blocked || !reflect.DeepEqual(q.Event, ev) || q.Key != keyOf(ev) {
 				t.Fatalf("%s scope %d: %+v", c.verdict, s.scope, q)
 			}
 		}
