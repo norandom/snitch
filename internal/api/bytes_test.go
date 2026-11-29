@@ -1,6 +1,7 @@
 package api
 
 import (
+	"strings"
 	"testing"
 	"time"
 
@@ -8,7 +9,7 @@ import (
 	"github.com/norandom/snitch/internal/contract/contracttest"
 )
 
-func unknownEntry(tb *Table) *entry { return tb.m[Key{Program: UnknownProgram}] }
+func unresolvedEntry(tb *Table) *entry { return tb.m[unresolvedKey] }
 
 // Req 3.2: bytes join the entry the cookie was observed with; the summary shows them.
 func TestBytesJoinByCookie(t *testing.T) {
@@ -22,7 +23,7 @@ func TestBytesJoinByCookie(t *testing.T) {
 	if len(got) != 1 || got[0].BytesSent != 2000 || got[0].Program != "curl" {
 		t.Fatalf("bytes: %+v", got)
 	}
-	if unknownEntry(tb) != nil {
+	if unresolvedEntry(tb) != nil {
 		t.Fatal("no unknown entry for a known cookie")
 	}
 }
@@ -32,7 +33,7 @@ func TestBytesPendingDrainedByObserve(t *testing.T) {
 	c := newClock()
 	tb := newTable(c)
 	tb.AddBytes(7, 300, c.now())
-	tb.Prune(c.now()) // one sweep: still parked
+	tb.Prune(c.now()) // a sweep: still parked (sweeps never age parked bytes)
 	if tb.Len() != 0 {
 		t.Fatal("parked bytes make no entry")
 	}
@@ -42,34 +43,97 @@ func TestBytesPendingDrainedByObserve(t *testing.T) {
 		t.Fatalf("drained: %+v", got)
 	}
 	tb.Prune(c.now())
-	if unknownEntry(tb) != nil {
+	if unresolvedEntry(tb) != nil {
 		t.Fatal("drained bytes must not reach the unknown entry")
 	}
 }
 
-// Req 3.4: bytes nobody claims after two sweeps go to the "unknown" entry, not the floor.
-func TestBytesUnknownAfterTwoSweeps(t *testing.T) {
+// Req 3.4, 5.3: bytes nobody claims go to the unresolved row (the wire's "unknown" entry,
+// marked) after the second owner lookup that does not find them; not the floor.
+func TestBytesUnknownAfterTwoLookups(t *testing.T) {
 	c := newClock()
 	tb := newTable(c)
 	tb.AddBytes(9, 100, c.now())
-	tb.Prune(c.now())
+	tb.LookupPass(c.now()) // first lookup that finds nothing: still parked
 	c.advance(2 * time.Second)
 	tb.AddBytes(9, 23, c.now()) // more bytes on the parked cookie
-	tb.Prune(c.now())           // second sweep: moves to unknown
-	u := unknownEntry(tb)
+	tb.LookupPass(c.now())      // second lookup that finds nothing: books to unresolved
+	u := unresolvedEntry(tb)
 	if u == nil || u.bytes != 123 {
-		t.Fatalf("unknown entry: %+v", u)
+		t.Fatalf("unresolved entry: %+v", u)
 	}
 	got := snapshot(t, tb, 15*time.Minute)
-	if len(got) != 1 || got[0].Program != UnknownProgram || got[0].BytesSent != 123 || got[0].Addr != "" {
-		t.Fatalf("unknown in snapshot: %+v", got)
+	if len(got) != 1 || got[0].Program != UnknownProgram || got[0].BytesSent != 123 || got[0].Addr != "" ||
+		got[0].Origin != OriginUnresolved {
+		t.Fatalf("unresolved in snapshot: %+v", got)
 	}
 	if _, parked := tb.pending[9]; parked {
-		t.Fatal("moved bytes must leave pending")
+		t.Fatal("booked bytes must leave pending")
 	}
 	tb.AddBytes(9, 1, c.now()) // the cookie is still unknown: parks again
 	if u.bytes != 123 {
 		t.Fatal("a new parking round starts for the same cookie")
+	}
+}
+
+// The daemon binds what a run found and passes afterwards: a cookie the second lookup finds is
+// bound, not booked, and the pass that follows does not count it.
+func TestPendingFoundOnSecondLookupIsBoundNotBooked(t *testing.T) {
+	c := newClock()
+	tb := newTable(c)
+	tb.AddBytes(6, 40, c.now())
+	tb.LookupPass(c.now()) // first run: nothing found
+	c.advance(10 * time.Second)
+	if !tb.BindOwner(6, "sshd", "/usr/sbin/sshd", OriginInbound, c.now()) {
+		t.Fatal("a cookie the second run finds is bound")
+	}
+	if n := tb.LookupPass(c.now()); n != 0 {
+		t.Fatalf("a cookie the run found is not counted by its pass: %d booked", n)
+	}
+	checkBound(t, tb, 6, sshdInbound, 40)
+}
+
+// The preamble's wire rule holds for a bound row too: an owner outside the rules file is
+// program "unknown" with its path, never an empty program and never without the path.
+func TestOwnerBindOutsideProgramStaysUnknownWithItsPath(t *testing.T) {
+	c := newClock()
+	tb := newTable(c)
+	tb.AddBytes(11, 70, c.now())
+	if !tb.BindOwner(11, UnknownProgram, "/opt/bin/tool", OriginEarlier, c.now()) {
+		t.Fatal("an owner outside the rules file binds as unknown, with its path")
+	}
+	row := onlyRow(t, tb.Changed(time.Time{}))
+	want := Entry{Program: UnknownProgram, Path: "/opt/bin/tool", FirstSeen: stamp(t0), LastSeen: stamp(t0),
+		BytesSent: 70, Rate: 7, Origin: OriginEarlier}
+	if row != want {
+		t.Fatalf("the bound row\n got %+v\nwant %+v", row, want)
+	}
+	b := string(Encode(row))
+	if !strings.HasPrefix(b, `{"program":"unknown","path":"/opt/bin/tool","addr":"",`) ||
+		!strings.HasSuffix(b, `"verdict":"","origin":"earlier"}`+"\n") {
+		t.Fatalf("on the wire: %s", b)
+	}
+}
+
+// Bytes keep the time they arrived when an owner binds them, the twin of the booked case:
+// parked at t0 and bound 65 minutes later, they are out of the minute windows and in the 24h
+// row with the origin (bind books them where they arrived, not at the binding).
+func TestPendingBytesKeepTheirTimeWhenBound(t *testing.T) {
+	c := newClock()
+	tb := newTable(c)
+	tb.AddBytes(8, 100, c.now())
+	c.advance(65 * time.Minute)
+	if !tb.BindOwner(8, "sshd", "/usr/sbin/sshd", OriginInbound, c.now()) {
+		t.Fatal("a parked cookie binds to its owner")
+	}
+	for _, w := range []time.Duration{15 * time.Minute, 30 * time.Minute, time.Hour} {
+		if got := snapshot(t, tb, w); len(got) != 0 {
+			t.Fatalf("the %v window shows bytes of 65 minutes ago: %+v", w, got)
+		}
+	}
+	row := onlyRow(t, snapshot(t, tb, 24*time.Hour))
+	if row.BytesSent != 100 || row.Origin != OriginInbound {
+		t.Fatalf("24h window: %+v", row)
 	}
 }
 

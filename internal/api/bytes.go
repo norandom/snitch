@@ -7,8 +7,13 @@ import (
 	"github.com/norandom/snitch/internal/contract"
 )
 
-// pendingSweeps is how many Prune calls parked bytes survive before they count as unknown.
-const pendingSweeps = 2
+// missedLookups is how many owner lookups parked bytes survive: the second lookup that does
+// not find the cookie books them to the unresolved entry.
+const missedLookups = 2
+
+// unresolvedKey is the row of bytes no owner was ever bound to: the wire's "unknown" program
+// with no path and no address, marked so a client labels it unidentified (Req 5.3).
+var unresolvedKey = Key{Program: UnknownProgram, Origin: OriginUnresolved}
 
 // binding is a cookie's entry and the time bytes last arrived on it.
 type binding struct {
@@ -16,11 +21,12 @@ type binding struct {
 	last time.Time
 }
 
-// parked are bytes for a cookie no event has claimed yet (design "Cookies").
+// parked are bytes for a cookie no event has claimed yet (design "Cookies"). lookups counts
+// the owner lookups that did not find the cookie.
 type parked struct {
-	bytes  uint64
-	at     time.Time
-	sweeps int
+	bytes   uint64
+	at      time.Time
+	lookups int
 }
 
 // AddBytes attributes a non-negative byte delta observed at the given time to the entry the
@@ -88,17 +94,55 @@ func (t *Table) unbind(cookie uint64, k Key) {
 	}
 }
 
-// agePending counts a sweep for every parked cookie; after pendingSweeps the bytes go to the
-// "unknown" entry (lock held).
-func (t *Table) agePending(now time.Time) {
+// BindOwner books a parked cookie's bytes to its owner's row and binds the cookie to it, so
+// the bytes that follow go there too (Req 5.3). The daemon names the owner as an event does:
+// a configured program by its name, a program outside the rules file as program "unknown" with
+// its path (never an empty program, never "unknown" without the path: the wire keeps that name
+// for older clients, and a row nobody can name is not bound). The daemon also tells inbound
+// from earlier. The row has no destination because no event ever named one. The cookie leaves
+// the parked set. It reports false, changing nothing, when the cookie is not parked: never
+// seen, claimed by an event, bound already, or booked as unresolved by LookupPass. A cookie
+// whose owner cannot be named is left alone: it stays parked and ages to unresolved.
+func (t *Table) BindOwner(cookie uint64, program, path, origin string, now time.Time) bool {
+	contract.Require(isOwnerOrigin(origin), "BindOwner: an owner is bound as inbound or earlier")
+	contract.Require(program != "" && (program != UnknownProgram || path != ""),
+		"BindOwner: an owner is named by its program, and by its path when the program is unknown")
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	if _, ok := t.pending[cookie]; !ok {
+		return false
+	}
+	t.bind(cookie, t.entryFor(Key{Program: program, Path: path, Origin: origin}, now), now)
+	return true
+}
+
+// LookupPass counts one owner lookup for every parked cookie and books each one the second
+// lookup did not find to the unresolved entry; it returns how many were booked, the daemon's
+// owner-miss count. The daemon calls it once per run of the socket-owner iterator, after that
+// run's BindOwner calls: a cookie the run found is no longer parked and is not counted here.
+// Nothing else ages parked bytes, Prune included: a daemon that never makes a pass keeps them
+// parked until an event claims their cookie. The daemon therefore passes whenever cookies are
+// parked, and a lookup it could not run (the iterator unavailable) counts as one that found
+// nothing.
+func (t *Table) LookupPass(now time.Time) int {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	return t.agePending(now)
+}
+
+// agePending books the bytes of every cookie missedLookups did not find to the unresolved
+// row, at the time they arrived; it returns how many cookies it booked (lock held).
+func (t *Table) agePending(now time.Time) (booked int) {
 	for c, p := range t.pending {
-		p.sweeps++
-		if p.sweeps < pendingSweeps {
+		p.lookups++
+		if p.lookups < missedLookups {
 			continue
 		}
 		delete(t.pending, c)
-		t.addBytes(t.entryFor(Key{Program: UnknownProgram}, now), p.bytes, p.at)
+		t.addBytes(t.entryFor(unresolvedKey, now), p.bytes, p.at)
+		booked++
 	}
+	return booked
 }
 
 func (t *Table) entryFor(k Key, now time.Time) *entry {

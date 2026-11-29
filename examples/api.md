@@ -349,16 +349,44 @@ no activity in the window are left out; the counts and bytes in an entry are all
   {"program": "unknown", "path": "", "addr": "", "port": 0, "protocol": "",
    "allowCount": 0, "denyCount": 0, "firstSeen": "2026-10-11T06:00:04Z",
    "lastSeen": "2026-10-11T11:59:58Z", "lastAllowed": "", "lastBlocked": "",
-   "bytesSent": 9216, "rate": 0, "verdict": ""}]}
+   "bytesSent": 9216, "rate": 0, "verdict": "", "origin": "unresolved"}]}
 ```
 
 Entries carry optional `name`, with the same meaning as an event; the address stays the
 table key even when its name changes.
 
-The second entry is the `unknown` bucket: bytes of sockets the daemon never saw connect
-(older than the daemon, or counted before their event arrived and left unclaimed after two
-sweeps). It has no path and no address, so it never collides with an unmapped executable's
-entry, which carries its path.
+The second entry is the `unknown` row: bytes of sockets the daemon never saw connect and no
+owner was ever found for (counted before their event arrived and left unclaimed, or a socket
+nobody could name). It has no path and no address, so it never collides with an unmapped
+executable's entry, which carries its path, and it carries `origin: "unresolved"`. Clients
+show it as `unidentified`; the program value on the wire stays `unknown`.
+
+Two optional facts close an entry (Req 5.3); a row that needs neither sends neither, and both
+come after `verdict`, so every older field keeps its place:
+
+* `origin` marks a row whose bytes were booked without an event, because the daemon looked the
+  socket's owner up instead of seeing it connect: `inbound` for a connection a peer opened
+  (this host sends the replies), `earlier` for a socket that existed before the daemon started,
+  `unresolved` for the `unknown` row above. Such a row has no address, port or protocol, since
+  no event named a destination, and it is separate from the program's event-made rows: a
+  program's `inbound` row and its `earlier` row are two rows, each summed over all its sockets.
+  An event-made row carries no `origin`. The owner's `program` and `path` are as an event's: a
+  configured name, or `unknown` with the path for an executable outside the rules file. A
+  client written before this fact keeps one row per program and destination, so it shows only
+  one of a program's two origin rows, the last it received, and not their sum.
+* `comm` is the process name of the row's most recent event that carries one (the event's
+  `comm`); a row no event named a process for, including every row with an `origin`, sends
+  none. A row whose `path` is empty is shown as `unidentified` with its `comm`: besides the
+  `unknown` row, that is an event whose executable the kernel could not determine (the
+  `no_exe` counter), which has nothing else.
+
+```json
+{"program": "sshd", "path": "/usr/sbin/sshd", "addr": "", "port": 0, "protocol": "", "allowCount": 0, "denyCount": 0, "firstSeen": "2026-10-11T11:50:04Z", "lastSeen": "2026-10-11T11:59:58Z", "lastAllowed": "", "lastBlocked": "", "bytesSent": 4096, "rate": 0, "verdict": "", "origin": "inbound"}
+```
+
+```json
+{"program": "unknown", "path": "", "addr": "10.1.2.3", "port": 443, "protocol": "tcp", "allowCount": 2, "denyCount": 0, "firstSeen": "2026-10-11T11:58:02Z", "lastSeen": "2026-10-11T12:00:01Z", "lastAllowed": "2026-10-11T12:00:01Z", "lastBlocked": "", "bytesSent": 0, "rate": 0, "verdict": "allow-monitor", "comm": "agent"}
+```
 
 ### subscribe
 
@@ -625,7 +653,7 @@ a field maps, the API keeps the name, so the TUI's views port field for field:
 | rate | bytes of the last 10 s divided by 10 |
 | table | 4096 entries; one more evicts the entry seen longest ago and counts it in `evictions`; entries idle for 7 days are removed |
 | cookies | a socket cookie idle for 10 min (no bytes, no event) is forgotten; its entry's totals stay |
-| unknown bytes | bytes of a cookie the daemon never saw connect go to the `unknown` entry after two sweeps (4 s) |
+| unknown bytes | bytes of a cookie the daemon never saw connect are parked until an owner lookup names the socket: they are booked to the owner's row with its `origin`, and the bytes that follow go there too. A cookie the second lookup does not find goes to the `unknown` row (`origin: "unresolved"`); the 2 s sweeps do not age parked bytes |
 | DNS cache | 8192 addresses x 4 names; host-wide, empty at daemon start |
 | compiled name entries | 16384; file rules win capacity, compiled entries are evicted to make room |
 | DNS TTL | clamped to 60 s..24 h; expired compiled entries are removed on the 2 s sweep |

@@ -15,20 +15,25 @@ const (
 	DefaultMax     = 4096
 	DefaultDedupe  = 10 * time.Second
 	Retention      = 7 * 24 * time.Hour
-	UnknownProgram = "unknown"        // the entry that takes bytes nobody claimed (Req 3.4)
+	UnknownProgram = "unknown"        // the wire name of the row that takes bytes nobody claimed (Req 3.4, 5.3)
 	CookieIdle     = 10 * time.Minute // a cookie without bytes this long leaves the index (Req 3.6)
 )
 
 // Key identifies a table entry: the program (name and path), the destination and the protocol.
+// Origin is set only on a row bytes were booked to without an event (facts.go): such a row has
+// no destination, and a program's inbound and earlier rows are two entries. An event's row
+// never carries one.
 type Key struct {
 	Program, Path, Addr string
 	Port                uint16
 	Proto               uint8
+	Origin              string
 }
 
 // entry is a table row: totals, times, the per-window rings and the cookies that feed it.
 type entry struct {
 	name                     string
+	comm                     string // the process name of the most recent event that carries one
 	key                      Key
 	buckets                  window
 	allow, deny, bytes       uint64
@@ -42,7 +47,8 @@ type entry struct {
 }
 
 // Table is the in-memory connection table behind events, summaries, snapshots and bytes.
-// Observe, AddBytes, Changed and Prune take the lock; Snapshot reads a cache Changed built.
+// Observe, AddBytes, BindOwner, LookupPass, Changed and Prune take the lock; Snapshot reads a
+// cache Changed built.
 type Table struct {
 	mu        sync.Mutex
 	now       func() time.Time
@@ -106,6 +112,9 @@ func (t *Table) Observe(e Event) (fresh bool) {
 	}
 	if e.Name != "" {
 		en.name = e.Name
+	}
+	if e.Comm != "" {
+		en.comm = e.Comm
 	}
 	en.record(e.Verdict, now)
 	t.touch(en, now)
@@ -189,12 +198,12 @@ func (t *Table) Changed(_ time.Time) []Entry {
 	return out
 }
 
-// Prune is the sweep's housekeeping: parked bytes age (two sweeps, then "unknown"), cookies
-// idle for CookieIdle leave the index, and entries idle beyond Retention are forgotten (3.5).
+// Prune is the sweep's housekeeping: cookies idle for CookieIdle leave the index and entries
+// idle beyond Retention are forgotten (3.5). Parked bytes do not age here: a lookup does it
+// (LookupPass), so they survive until the daemon's owner iterator had its chance.
 func (t *Table) Prune(now time.Time) {
 	t.mu.Lock()
 	defer t.mu.Unlock()
-	t.agePending(now)
 	t.expireCookies(now)
 	for el := t.lru.Back(); el != nil; el = t.lru.Back() {
 		en := el.Value.(*entry)
@@ -231,5 +240,6 @@ func (en *entry) view(now time.Time) Entry {
 	return Entry{Program: en.key.Program, Path: en.key.Path, Addr: en.key.Addr, Name: en.name, Port: en.key.Port,
 		Protocol: protoName(en.key.Proto), AllowCount: en.allow, DenyCount: en.deny,
 		FirstSeen: stamp(en.first), LastSeen: stamp(en.lastActive), LastAllowed: stamp(en.lastAllowed),
-		LastBlocked: stamp(en.lastBlocked), BytesSent: en.bytes, Rate: en.buckets.rate(now), Verdict: en.verdict}
+		LastBlocked: stamp(en.lastBlocked), BytesSent: en.bytes, Rate: en.buckets.rate(now), Verdict: en.verdict,
+		Origin: en.key.Origin, Comm: en.comm}
 }

@@ -72,6 +72,17 @@ change. It carries the new `mode`, `trial` and `kept`, `rulesChanged` (`true` wh
 announces a reload) and the daemon's own `reason`. The line says that something changed; read
 `status` (or `rules`) again for the rest.
 
+The rows of a `snapshot` and of a `summary` carry two optional facts
+([the reference, `snapshot`](../examples/api.md#snapshot)). `origin` is on a row whose bytes
+the daemon booked without an event, because it looked the socket's owner up instead of seeing
+it connect: `inbound` (a connection a peer opened), `earlier` (a socket that existed before
+the daemon started) or `unresolved` (no owner was ever found). Such a row has no address,
+port or protocol, and a program's `inbound` row and its `earlier` row are two rows.
+`comm` is the process name of the row's most recent event that carries one. Show a row whose
+`path` is empty as `unidentified`, with its `comm` when it has one: that is the
+`origin: "unresolved"` row and the row of an event whose executable the kernel could not
+determine. An older daemon sends neither fact, and a row that needs neither sends neither.
+
 ## Subscribe
 
 Send `{"type":"subscribe","id":2,"summary":false}` for events and `state` lines without the
@@ -424,8 +435,8 @@ exit 1
 Everything this guide names keeps its name, its type and its meaning within a major version:
 the five requests above with their fields; the `event` fields a question is built from
 (`program`, `path`, `addr`, `name`, `port`, `protocol`, `verdict`); the `state` line's fields;
-the `status` facts named under [Read the state](#read-the-state); the operator file's rules;
-and the seven verdicts with which of them ask.
+the `status` facts named under [Read the state](#read-the-state); the row facts `origin` and
+`comm`; the operator file's rules; and the seven verdicts with which of them ask.
 
 A new fact is always optional, and an absent fact means an older daemon: treat it as not
 reported, as a front end already does with `hook`, `dns` and `counters`. When the API gains or

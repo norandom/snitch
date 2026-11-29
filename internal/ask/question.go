@@ -31,6 +31,11 @@ const (
 // Unknown is the program name the daemon reports for an executable no rule declares.
 const Unknown = "unknown"
 
+// Unidentified is the label the clients give a row whose path is empty: an event that carried
+// only its process name, or the row of bytes no owner was ever bound to, which the daemon
+// marks with the origin "unresolved". The wire keeps program "unknown" for both.
+const Unidentified = "unidentified"
+
 // Key identifies a question for dedupe: who (program, or path for an unknown program),
 // destination (name, else address), protocol and port.
 type Key struct {

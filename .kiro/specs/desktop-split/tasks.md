@@ -188,9 +188,15 @@ Rules for this spec:
     inbound (the reply side of a connection a peer opened); every other socket found existed
     before the daemon started and is `earlier`
   - `snitchd status` prints the owner-miss count and whether the iterator is available
+  - The daemon passes `api.UnknownProgram` with its path for an owner outside the rules file
+    (never an empty program name); it runs the lookup pass whenever cookies are parked, in
+    every mode where the sweeper runs, binding the cookies the iterator found first and then
+    counting the misses; parked cookies therefore never pile up, with or without the iterator
   - Done when: with a stubbed iterator, tests show binding, the miss counter, the rate limit,
-    `inbound` and `earlier` from a fixture socket table, and the unavailable state; the
-    status verb prints the new line
+    `inbound` and `earlier` from a fixture socket table, and the unavailable state; parked
+    cookies drain with the iterator unavailable (the table alone never ages them: since 2.2
+    only this pass books a never-bound cookie, so without it the parked set would grow
+    without bound); the status verb prints the new line
   - The API document's counter table gains the `owner_miss` row and the status type's comment names five egress counters
   - _Boundary: cmd/snitchd/owners.go, cmd/snitchd/owners_test.go, cmd/snitchd/counting.go, cmd/snitchd/counters.go, cmd/snitchd/api.go, cmd/snitchd/jobs_split.go, cmd/snitchd/daemon.go (one call), cmd/snitchd/follow.go, cmd/snitchd/ctl_status.go, internal/status/status.go, internal/status/status_split_test.go, internal/api/types.go, examples/api.md, docs/daemon.md, docs/frontends.md (fact line)_
   - _Depends: 2.1_
