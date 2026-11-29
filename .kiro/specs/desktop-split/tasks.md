@@ -232,7 +232,7 @@ Rules for this spec:
   - Done when: the operator's pasted run is recorded in the notes
   - _Boundary: scripts/root-checks.sh, scripts/owners-check.sh (the step's helper) with its replay fixtures, CLAUDE.md, docs/c-hardening.md, docs/rugged.md, docs/development.md (one line each: they describe the root checks' steps)_
   - _Requirements: 5.4, 11.7_
-  - _Blocked: awaiting the operator's run. The step is committed (993cd79) on the workstation's local `main`, which is NOT pushed: the dev VM's clone does not have it (first attempt, 2026-11-29: `fatal: invalid reference: 993cd79`). Bring the commits over first, then run and paste the output into the Implementation Notes. Transfer, without a push: on chandali `git bundle create desktop-split.bundle origin/main..main` (made: `/tmp/opencode/desktop-split/desktop-split.bundle`, sha256 16646a52e86c8dd2..., 60 commits from 5da5dc9), copy it to the VM, there `cd ~/Source/snitch && git fetch ~/desktop-split.bundle main:refs/heads/desktop-split`, then `sudo scripts/root-checks.sh --at 993cd79`. Or push `main` and `git pull` on the VM._
+  - _Blocked: awaiting the operator's SECOND run. The first (993cd79) found the owners iterator rejected by the verifier; fixed in 956a244 (each context field loaded once, checked, used through its local), with the whole verifier log on a load failure and the step's O1 diagnostics in 096ec6e. The commits are local (not pushed): bring them over with a bundle (`git bundle create desktop-split-2.bundle origin/main..main` on chandali; on the VM `git fetch ~/desktop-split-2.bundle main:refs/heads/desktop-split`) or a push, then on the dev VM `cd ~/Source/snitch && sudo scripts/root-checks.sh --at 096ec6e` and paste the output into the Implementation Notes. A pass: `PASS  O1 owners iterator loaded: runs N, bound M cookies`, O2 to O7 PASS, an `info  L1` line, `RESULT owners-check PASS`, `RESULT monitor-run exit 0`. At 096ec6e the main program already carries the trace walk of 3.1, so this run is also that walk's first load (a rejection there shows as `RESULT monitor-run FAIL: no API socket` with the whole verifier log above it)._
 
 - [ ] 3. Increment 3: the process trace
 - [x] 3.1 The trace in the kernel event, decoded
@@ -273,6 +273,7 @@ Rules for this spec:
   - _Boundary: scripts/root-checks.sh, scripts/tui-check.sh_
   - _Depends: 2.5_
   - _Requirements: 5.4, 5.5, 6.2, 11.7_
+  - _Blocked: awaiting the operator's run_ (written in c9af6fc; its screen step reads the detail pane's trace line of 3.3, so the run is at a commit that holds both 3.3 and c9af6fc: `sudo scripts/root-checks.sh --at <that commit>` on the dev VM, see the note)
 
 - [ ] 4. Increment 4: the terminal question and the Hyprland package
 - [ ] 4.1 Configuration keys for the question
@@ -855,3 +856,59 @@ Rules for this spec:
   undetermined by this run: whether the cgroup egress hook counts loopback traffic on the
   VM (owner_miss read 0 and no row existed because the step stopped at O1 before the second
   pass could book anything; `count_egress` filters nothing by device).
+- 2.1 follow-up and 2.7 diagnostics (2026-11-29, 956a244 and 096ec6e; NOT ticked, 2.7 waits
+  for its second run). The fix: `owner_of_file` reads `ctx->task` and `ctx->file` once into
+  locals, null-checks them, hides each from the optimizer after its check (`asm volatile("" :
+  "+r"(x))`) and uses only the locals. Evidence in the regenerated object (`llvm-objdump -d -r
+  -j iter/task_file internal/bpf/owners_x86_bpfel.o`): insn 0 `r8 = *(u64 *)(r1 + 0x18)`
+  (file) and insn 1 `r6 = *(u64 *)(r1 + 0x8)` (task) are the only loads of either field; 2 and
+  3 null-check them; every later arithmetic on them is on those registers (8-9 and 27-28
+  `r3 = r8; r3 += r1`, 69-70 `r3 = r6; r3 += r1`, 77 `r6 += r1`); the only other context load
+  is `meta` (128). `bindings-regen.sh --docker --check`: identical; only the object changed.
+  Diagnostics: the log lines of the owners iterator, the DNS tap and the main program's load
+  carry the whole verifier log (`VerifierError` printed with `%+v`; `cmd/snitchd/verifierlog.go`),
+  while the status and API reasons keep the short message. The owners step no longer stops at
+  an unavailable iterator: it reads on until `owner_miss` rises (two lookups ran over a parked
+  cookie; the status serves no lookup count for an unavailable iterator) or its bound passes,
+  and a failed O1 prints `owner_miss` and the unresolved rows. A new `info  L1` line prints the
+  second client's own row (python3 -> 127.0.0.1:PORT) with its `bytesSent` against the 20-byte
+  line it sent: above zero means `count_egress` counts loopback on the host, zero that it does
+  not (then the inbound and earlier rows cannot get bytes and O2/O3 fail for that reason).
+  Three replay cases added (21 of 21). Not provable without root: that the verifier accepts
+  the object now; the disassembly shows only that the rejected pattern is gone.
+- 3.1 walk, disassembly review (2026-11-29, before any load): in both `lsm/socket_connect` and
+  `lsm/socket_sendmsg` the walk shows NO reload-after-null-check and no arithmetic on a
+  possibly-NULL pointer. Every pointer arithmetic in it is on the task from
+  `bpf_get_current_task_btf()` (trusted, never NULL; spilled to and refilled from the stack,
+  which keeps its type), on the reserved record (checked once after `bpf_ringbuf_reserve`,
+  never reloaded; the slot pointer is it plus constants, bounded by the counter's `!= 8` exit),
+  or on scalars the probe reads returned (node, parent, mm, exe_file, inode, sb), on which
+  arithmetic is always allowed. Every exit of the walk reaches `bpf_ringbuf_submit`. The two
+  null-checked pointers refilled from the stack (the kfunc's exe file, the control value) are
+  the code before 3.1 that loaded on the VM. The frame reaches fp-0x138 (312 bytes). Nothing
+  was changed. Not ruled out: a refusal for the walk's state count or another reason the
+  disassembly does not show; its first load is the main daemon's start in either root check
+  run (a refusal stops the attach: nothing enforced, the heartbeat absent, which is allow).
+- 3.4 (2026-11-29, c9af6fc; NOT ticked, awaiting the operator's run). `root-checks.sh` step 3
+  runs, monitor mode only: (a) the previous release (`--previous REV|BINARY`; default the
+  latest tag before the commit under test, built as the user in a temporary worktree) for
+  40 s under the client load: 200 short-lived python3 clients, 4 at a time, each a UDP
+  connect to 192.0.2.99:9 (a UDP connect sends no packet) in an inner shell that does not
+  exec it, then the exit; `LOAD previous` prints the decisions and `event_lost` the load
+  added; (b) the build under test for 120 s (was 75 s): api-check, the same load (`LOAD
+  this`), `tui-check.sh --trace 192.0.2.99` (`RESULT trace-check`: the API's row for the
+  exited clients carries a trace of at least three levels, the overview frame titles no row
+  `unknown`, and the row's detail pane shows the trace with at least three levels), `RESULT
+  event-loss` (this build's lost/decisions not above the previous release's), then the owners
+  assert. The screen is read as a whole frame (a size change makes the renderer redraw all of
+  it); the screen step ran locally against the clienttest stand-in with the tree's TUI (a
+  plain trace, a cut one, an unidentified row) and failed as it should for an address with no
+  row. It reads the detail pane's `trace` line, which is 3.3's (uncommitted at the time of
+  writing), so the run must be at a commit holding 3.3 and c9af6fc. `--at` tests that commit's
+  tree, but the script that runs is the checkout's own, so the VM's checkout must hold
+  c9af6fc too (for 2.7's run at 096ec6e any checkout from 993cd79 on will do: root-checks.sh
+  did not change in between). Command: `sudo scripts/root-checks.sh --at <that commit>`. A pass: `LOAD previous (snitchd v1.2.0...)`
+  and `LOAD this` lines, `RESULT trace-check PASS` (its notes: `api: ... trace of N
+  level(s)`, `screen: K program row(s), none titled unknown`, `screen: the row of 192.0.2.99
+  shows a trace of N level(s)`), `RESULT event-loss PASS: this build lost X of D events, the
+  previous release Y of E`, the owners lines of 2.7, `RESULT monitor-run exit 0`.
