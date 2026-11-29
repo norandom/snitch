@@ -232,6 +232,7 @@ Rules for this spec:
   - Done when: the operator's pasted run is recorded in the notes
   - _Boundary: scripts/root-checks.sh, scripts/owners-check.sh (the step's helper) with its replay fixtures, CLAUDE.md, docs/c-hardening.md, docs/rugged.md, docs/development.md (one line each: they describe the root checks' steps)_
   - _Requirements: 5.4, 11.7_
+  - _Blocked: awaiting the operator's run. The step is committed (993cd79); run on the dev VM: `cd /home/mc/Source/snitch && sudo scripts/root-checks.sh --at 993cd79` and paste the output into the Implementation Notes._
 
 - [ ] 3. Increment 3: the process trace
 - [ ] 3.1 The trace in the kernel event, decoded
@@ -771,3 +772,14 @@ Rules for this spec:
   must wrap `ask.Label` and every process name in `clean.Text`, as `label.go`'s header says;
   a notification need not. For 7.1: the package doc of `internal/ask/question.go` lists the
   package's files without `label.go`.
+- 2.7: the step is written, reviewed (two rounds: the listener closed the pre-daemon
+  client's accepted socket on the second accept, so the `earlier` row existed only by timing,
+  and a failed setup left the exit code at zero; both fixed) and committed as 993cd79; the
+  task waits for the operator's run on the dev VM. Command: `sudo scripts/root-checks.sh --at
+  <commit>` from the repository; on success the new lines are `RESULT owners-check PASS`
+  after `PASS  A1 ...`, `PASS  A2 API: ...`, `PASS  O1 owners iterator loaded: runs N, bound
+  M cookies`, `PASS  O2` (the listener's accepted socket, `inbound`), `PASS  O3` (the
+  pre-daemon connection, `earlier`), `PASS  O4 ... O7` (O6 prints `owner_miss`), then
+  `RESULT monitor-run exit 0`. A FAIL names its check and the evidence; O1 prints the
+  iterator's reason in full when it did not load. Not provable without root: that byte
+  counting sees loopback, the iterator's first load and walk, the live socket-cookie join.
