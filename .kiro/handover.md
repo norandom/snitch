@@ -269,8 +269,8 @@ Dependabot: grpc (1.79.3 -> 1.83.2, all high) and `golang.org/x/net` 0.60.0 fixe
 
 ## Release-day runbook
 
-Release note for the next tag after v1.2.0 (`desktop-split` increments 1 and 2; drafted
-2026-11-29 from `main` at a4f45c6). Version: `vX.Y.Z`; recommended `v1.3.0`: new packages
+Release note for `v1.3.0` (`desktop-split` increments 1 to 3; drafted 2026-11-29, final for
+the tag the operator asked for the same day). Why 1.3.0: new packages
 and features, no change a 1.2.0 user must act on except the tray package, and
 `packaging/kde/control` declares `Breaks`/`Replaces: snitch (<< 1.3.0)`, so a tag below 1.3.0
 would make `snitch-kde` refuse its own base (the smoke's scratch tag `v1.3.0-split` assumes
@@ -295,6 +295,13 @@ the same version and runs no maintainer script. New for everyone:
   connection a peer opened, or of a socket older than the daemon, are marked `[inbound]` and
   `[earlier]`. On the API the program name stays `unknown`; entries gain the optional `origin`
   and `comm` facts.
+- **Process trace**: the overview's detail pane shows which processes started a connection,
+  nearest first, on a `trace` line (`npm › /usr/bin/bash › /usr/bin/konsole`); the tray's
+  question shows the chain of its event on a `Started by:` line. The API's entries and
+  events gain `trace` and `traceCut`.
+- **`snitch egress` scrolls**: a graph taller than the terminal no longer loses its lower
+  programs and the key line (a defect of 1.2.0); the movement keys scroll it and a position
+  line shows where you are.
 - **Status**: `snitchd status` gains an `owners:` line (missed owner lookups, and whether the
   socket-owner lookup is loaded), and the API's `counters` gain `owner_miss` and an `owners`
   section.
@@ -327,22 +334,11 @@ Not in this release:
   lookup. Verdicts, configured names and counters are not affected.
 
 CONFIRMED FOR THE TAG (2026-11-29): the operator's root run at c373ed3 on the dev VM passed
-whole (`RESULT trace-check PASS`, `event-loss PASS`, `owners-check PASS`, `monitor-run exit
-0`; recorded in `tasks.md`), so the kernel accepts the owners iterator and the trace walk,
-and the note's `[inbound]`/`[earlier]` sentence stands. Add to the note's "New for
-everyone" list when publishing:
-- **Process trace**: the overview's detail pane shows which processes started a connection,
-  nearest first, on a `trace` line (`npm › /usr/bin/bash › /usr/bin/konsole`); the tray's
-  question shows the chain of its event on a `Started by:` line. The API's entries and
-  events gain `trace` and `traceCut`.
-- **`snitch egress` scrolls**: a graph taller than the terminal no longer loses its lower
-  programs and the key line (a defect of 1.2.0); the movement keys scroll it and a position
-  line shows where you are.
-`dagger call rugged --fuzz-duration 60s` on the workstation at 2d879c1 (the code of
-c373ed3): exit 0 after 17 minutes, 2026-11-29. Still open before the tag: a look at
-`snitch egress` on a real terminal (80x24, more than ten programs, `pgdown`, `end`). Commits
-after c373ed3 are documents only; a tag on a later commit needs no second root run unless
-code changed.
+whole (recorded in `tasks.md`); `dagger call rugged --fuzz-duration 60s` exited 0 at 2d879c1;
+the operator tried the egress graph's page keys on a real terminal with a build of `main`
+("works now"). After c373ed3 the only non-document change is the linter's libbpf-dev pin in
+`.dagger/` (forky moved to 1:1.8.0-1 the same day and the lint workflow's cppcheck step
+failed at the install); it touches no shipped byte, so no second root run.
 
 Release note for the next tag (`tui` + retiring the legacy frontend):
 The Go `snitch` binary (`snitch-linux-amd64` and `/usr/bin/snitch` in the `.deb`) now provides

@@ -112,7 +112,7 @@ test on this VM with `-duration`, and the kill switch reset in a trap.
   `sudo bpftool btf dump file /sys/kernel/btf/vmlinux format c > bpf/vmlinux.h`)
 - `internal/bpf/` bpf2go output, committed (`go build` needs no clang). Regenerate after editing
   the C, the headers or the cflags in `gen.go` (extended warnings, `-Werror`):
-  `scripts/bindings-regen.sh --docker --write` (pinned debian image, clang 21.1.8, libbpf 1.7;
+  `scripts/bindings-regen.sh --docker --write` (pinned debian image, clang 21.1.8, libbpf 1.7 from its dated snapshot;
   host `go generate ./internal/bpf/` needs the same — Ubuntu's libbpf 1.6.3 fails). New C
   structs the Go side needs: add `-type <name>` in gen.go, a
   `const struct x *unused __attribute__((unused));` so the type lands in BTF, and size/offset
