@@ -1,37 +1,63 @@
-# Handover — desktop-split, increment 1 done (2026-11-29)
+# Handover — desktop-split: increments 1 and 2 written, 3 half done (2026-11-29)
 
-State: local `main` at 271a25f is far ahead of `origin/main` (a6a3758). The spec
+State: local `main` at 2faad5c is far ahead of `origin/main` (a6a3758). The spec
 `desktop-split` (`.kiro/specs/desktop-split/`, 52 sub-tasks in 7 increments) is being
 implemented through the kiro-impl loop: one implementer and one independent reviewer per
-sub-task, fresh evidence before every tick, a deb-lane run from a private clone for every
-packaging change. Nothing of it is pushed; pushes, tags and releases are the operator's.
+sub-task, the pipeline's whole lint set on every commit (from a private clone), a deb-lane
+run for every packaging change, fresh evidence before every tick. 17 of 52 sub-tasks are
+closed; nothing is pushed; pushes, tags and releases are the operator's.
+
+## Waiting on the operator
+
+- The root check of task 2.7, on the dev VM: `cd /home/mc/Source/snitch && sudo
+  scripts/root-checks.sh --at 993cd79`; paste the output into the Implementation Notes of
+  `.kiro/specs/desktop-split/tasks.md`. On success it prints `RESULT owners-check PASS`
+  after `O1 owners iterator loaded`, `O2` (a listener's accepted socket, `inbound`) and `O3`
+  (a connection older than the daemon, `earlier`). This is the FIRST real load of the
+  socket-owner kernel object (`bpf/owners.bpf.c`): everything proven so far is that it
+  compiles under the pinned toolchain and that its relocations resolve.
+- The trace walk in `bpf/snitch.bpf.c` (task 3.1) has never been loaded either; task 3.4
+  extends the same script and will be a second run.
+- Later: the host checks of 7.3 (chandali and a Hyprland host); a go for the inbound byte
+  counter if it is wanted (tasks 6.14-6.16 stay blocked without it).
 
 ## desktop-split: done, decisions, next
 
-- Done: increment 1 (tasks 1.1-1.8). `snitch` is the headless base (no desktop file,
-  recommends only bpftool) and `snitch-kde` the Plasma tray package, built from one package
-  table in `.dagger/deb.go`. The smoke proves the base alone, the upgrade from the released
-  1.2.0 package (pinned by its sidecar's digest), the KDE package (removal takes the
-  autostart entry away, installing again brings it back), lintian per package file and the
-  front-end example; the lane is green on both distributions at 0604c5d. The release
-  workflow publishes eight assets from one list. `snitch api`, the front-end guide
-  (`docs/frontends.md`) and `scripts/frontend-example.sh` exist; the install docs state the
-  split. A release of increment 1 would be 1.3.0.
+- Done: increment 1 (tasks 1.1-1.8): the headless base `snitch` and the Plasma tray
+  `snitch-kde` from one package table; the smoke proves the base alone, the upgrade from
+  1.2.0, the KDE package and the front-end example; eight release assets from one list;
+  `snitch api`, the front-end guide (`docs/frontends.md`), `scripts/frontend-example.sh`,
+  the install docs. A release of increment 1 would be 1.3.0.
+- Done: increment 2 except its root check (2.1-2.6): the socket-owner iterator (its own
+  read-only kernel object, a ninth counter slot), the table's late binding of parked bytes
+  with the origins inbound, earlier and unresolved, the daemon's ten-second owner lookup
+  (inbound versus earlier is an exact join on the socket cookie through the kernel's socket
+  diagnostics), a path on every event through a cache keyed by executable identity, and
+  both clients naming a program by its configured name, its path, or `unidentified` with
+  its process name: no row is titled `unknown`.
+- Done: 3.1 and 3.2: the event record is 472 bytes with eight ancestor slots (the walk runs
+  only inside the reserved record after the verdict; eight CO-RE reads per ancestor; the
+  ring is 2 MiB) and the trace is served on the wire as two optional facts, each ancestor
+  named by the executable identity the kernel read.
 - Operator decisions on record (2026-11-28 and 29): the plan was approved as written after
-  six review rounds; the inbound byte counter stays gated (tasks 6.14-6.16 carry `_Blocked:`;
-  10.1 ships as sent bytes until a go); the KDE autostart entry is a REGULAR FILE and
-  `snitch-kde` ships no maintainer script (a conffile survives remove, and one a script
-  deleted is not restored on reinstall).
-- In progress: increment 2, every connection names its program (2.1 the socket-owner
-  iterator `bpf/owners.bpf.c`, 2.2-2.6 the daemon and the clients, 2.7 a root check).
-- Waiting on the operator: the root checks of 2.7 (later 3.4) on the dev VM in monitor mode,
-  the host checks of 7.3 on chandali and on a Hyprland host, and a go for the inbound
-  counter if it is wanted.
+  six review rounds; the inbound byte counter stays gated; the KDE autostart entry is a
+  REGULAR FILE and `snitch-kde` ships no maintainer script.
+- In progress: 3.3 (the trace in the terminal UI's detail pane and the tray's
+  notification), then 3.4 (the trace's root-check step), then increment 4 (the terminal
+  question: `snitch watch`, `snitch ask`, temporary rules, the Hyprland package).
 - Controller notes: the scratch tag for lane runs is `v1.3.0-split` (above 1.2.0 for the
   upgrade group and above 1.3.0 for the KDE package's `Breaks`); the smoke's fetch of the
-  1.2.0 deb is bounded and retried since 437beea; `TestEmitNeverBlocks` (internal/api)
-  remains a known flake under load; five pipeline comments still say "eight-check lint
-  contract" (task 7.1).
+  1.2.0 deb is bounded and retried; the engine's image resolver times out now and then (the
+  runners retry on that signature alone); the private clone and the controller's scripts
+  live under `/tmp/opencode/desktop-split/` (recreate them from the notes if the machine
+  reboots: they are not in the repository). Binding since this session: the pipeline's lint
+  set on every commit (it caught an unchecked error task 1.6 had shipped); no test uses a
+  fixed sleep as a wait; a goroutine test is proven under load at `-cpu 1,2 -race` and shown
+  to report a planted race (a fix of a test of task 2.3 once passed 40 of 40 while blind);
+  added text is audited for absolutes the code does not guarantee (task 3.2 shipped two).
+- Open for the close-out (7.1, 7.2): a `TestMain` in `cmd/snitchd` with a failing loader
+  stub; five pipeline comments still say "eight-check lint contract"; the package doc of
+  `internal/ask/question.go` lists neither `label.go` nor `trace.go`.
 
 ## Earlier handover: v1.0.0 shipped (2026-11-26), last updated 2026-11-28
 
