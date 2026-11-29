@@ -210,7 +210,7 @@ Rules for this spec:
     the learned file naming such a program by path
   - _Boundary: cmd/snitchd/pathcache.go, cmd/snitchd/events.go, cmd/snitchd/apievent.go, cmd/snitchd/learn.go, their tests_
   - _Requirements: 5.1_
-- [ ] 2.5 The terminal UI shows paths and the unidentified row
+- [x] 2.5 The terminal UI shows paths and the unidentified row
   - Overview and egress graph show a configured name or the executable path; an entry
     without a path shows `unidentified` with the entry's `comm` (its process name); inbound
     and earlier origins are marked; no row is titled `unknown`
@@ -750,3 +750,15 @@ Rules for this spec:
   remembers a path under the old identity until its next successful lookup; only the path
   (and the learned file's derived name, which follows it) can be wrong, never a configured
   name, a verdict or a counter.
+- 2.5: closed with the review's APPROVED on round 1 and the pipeline's lint set green on
+  2a89424. On record: the named golden edits are three lines in three files (the bucket row in
+  `overview.golden`; the detail pane's `program` line in `inspect_before/after.golden`, which
+  carried the `unknown` TITLE rather than the bucket and had to change for "no row is titled
+  unknown"); `internal/tui/graph.go` took three changes, each required and pinned (the source
+  count, a source without destinations drawn as one line, a source column that widens for a
+  long label; the layout is unchanged for every label that fitted before); the detail pane
+  prints a path-named row's path once (base name in the name column, path in the path column)
+  and explains a mark on an `origin` line; under a program-wide deny the marked leaves show
+  `[ ]` because a rule has no destination to match for them; every path-less program shares
+  one row titled by its latest process name; a long process name is middle-elided in the
+  graph at 80 columns, as long paths are. The naming rule moved to `internal/ask` in 2.6.
