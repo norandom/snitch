@@ -216,7 +216,7 @@ Rules for this spec:
     and earlier origins are marked; no row is titled `unknown`
   - Named golden edits: the overview and graph goldens that contain the `unknown` bucket
   - Done when: `go test ./internal/table ./internal/tui` is green with the updated goldens
-  - _Boundary: internal/table/tree.go, internal/table/egress.go, internal/table/origin.go, internal/tui/origin.go, internal/tui/feed.go (one call), goldens_
+  - _Boundary: internal/table/tree.go, internal/table/egress.go, internal/table/origin.go, internal/table/store.go (the store key carries the origin, so a program's inbound and earlier rows stay apart), internal/tui/origin.go, internal/tui/feed.go (one call), internal/tui/overview.go and graph.go (one call each: the places that title a row `unknown`), their tests, docs/tui.md (the `unidentified` row and the origin marks), goldens_
   - _Requirements: 5.2, 5.3_
 - [ ] 2.6 (P) The tray shows paths and the unidentified row
   - The tray's menu and questions name programs the same way
