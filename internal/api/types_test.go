@@ -178,14 +178,17 @@ func TestStatusWithoutCountersUnchanged(t *testing.T) {
 }
 
 // Req 5.3, 5.7: the counters object round-trips; zero contracts stay, an unavailable section
-// carries its reason and no maps, and the existing fields keep their bytes ahead of it.
+// carries its reason and no maps, and the existing fields keep their bytes ahead of it. The
+// owners section (desktop-split 5.4) comes last inside the object and is absent when nil, so
+// a daemon without owner lookups encodes as before.
 func TestStatusWithCountersRoundTrips(t *testing.T) {
 	s := fullStatus()
 	s.Counters = &CountersStatus{
 		Egress: ProgramCounters{Available: true,
-			Counters:  map[string]uint64{"decisions": 9001, "addr_unreadable": 0, "no_exe": 2, "event_lost": 0},
+			Counters:  map[string]uint64{"decisions": 9001, "addr_unreadable": 0, "no_exe": 2, "event_lost": 0, "owner_miss": 3},
 			Contracts: map[string]uint64{"kill_slot": 0, "control_slot": 0, "rule_verdict": 1, "mode": 0}},
-		DNS: ProgramCounters{Available: false, Reason: "tap off: disabled"},
+		DNS:    ProgramCounters{Available: false, Reason: "tap off: disabled"},
+		Owners: &ProgramCounters{Available: true, Counters: map[string]uint64{"runs": 40, "bound": 12}},
 	}
 	b := Encode(s)
 	var back Status
@@ -199,14 +202,23 @@ func TestStatusWithCountersRoundTrips(t *testing.T) {
 		t.Fatalf("existing fields moved: %s", b)
 	}
 	for _, frag := range []string{`"egress":{"available":true,"counters":{`, `"addr_unreadable":0`, `"kill_slot":0`,
-		`"mode":0`, `"dns":{"available":false,"reason":"tap off: disabled"}`} {
+		`"mode":0`, `"owner_miss":3`, `"dns":{"available":false,"reason":"tap off: disabled"}`,
+		`"owners":{"available":true,"counters":{"bound":12,"runs":40}}}`,
+	} {
 		if !strings.Contains(string(b), frag) {
 			t.Fatalf("counters %s lacks %s", b, frag)
 		}
 	}
 	wantKeys(t, keysOf(t, CountersStatus{}), "egress", "dns")
+	wantKeys(t, keysOf(t, *s.Counters), "dns", "egress", "owners")
 	wantKeys(t, keysOf(t, ProgramCounters{}), "available")
 	wantKeys(t, keysOf(t, s.Counters.Egress), "available", "counters", "contracts")
+	wantKeys(t, keysOf(t, s.Counters.Owners), "available", "counters")
+	// An iterator that could not be loaded: unavailable with its reason and no maps.
+	unavailable := Encode(CountersStatus{Owners: &ProgramCounters{Reason: "load program: operation not permitted"}})
+	if !strings.HasSuffix(string(unavailable), `"owners":{"available":false,"reason":"load program: operation not permitted"}}`+"\n") {
+		t.Fatalf("unavailable owners: %s", unavailable)
+	}
 }
 
 // An older daemon's status line (no "counters" key) decodes with Counters nil.

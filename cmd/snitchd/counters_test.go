@@ -175,3 +175,16 @@ func TestDNSContractNamesMatchMapSize(t *testing.T) {
 		t.Fatalf("dns.ContractsCount %d, the name table %d", dns.ContractsCount, len(dnsContractNames))
 	}
 }
+
+// desktop-split 2.3: the daemon's owner-miss count is served under owner_miss in place of what
+// the kernel's reserved slot read (163 here); the kernel's own counters stay, and an
+// unavailable section has no map to serve it in.
+func TestWithOwnerMissServesTheDaemonsCount(t *testing.T) {
+	got := withOwnerMiss(egressCounters(perCPU), 7)
+	if got.Counters["owner_miss"] != 7 || got.Counters["decisions"] != 3 || len(got.Counters) != 5 {
+		t.Fatalf("%+v", got)
+	}
+	if got := withOwnerMiss(unavailable("snitch_stats: gone"), 7); got.Available || got.Counters != nil || got.Reason != "snitch_stats: gone" {
+		t.Fatalf("%+v", got)
+	}
+}

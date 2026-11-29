@@ -196,17 +196,25 @@ type HookStatus struct {
 
 // CountersStatus is the kernel programs' own counters, one section per program. Every value
 // is a total since the programs were loaded. A non-zero contract counter means a runtime
-// contract of the C was violated: a defect to report, not a tuning signal.
+// contract of the C was violated: a defect to report, not a tuning signal. Owners is last and
+// is absent on a daemon without owner lookups (byte counting off), so the fields above keep
+// their place.
 type CountersStatus struct {
 	Egress ProgramCounters `json:"egress"`
 	DNS    ProgramCounters `json:"dns"`
+	// Owners reports the socket-owner iterator (desktop-split 5.4): available with the
+	// daemon's own counts (runs of the lookup, cookies bound to an owner), or unavailable
+	// with the reason it could not be loaded. The misses it counted are the egress counter
+	// owner_miss, in place of the kernel's reserved slot.
+	Owners *ProgramCounters `json:"owners,omitempty"`
 }
 
 // ProgramCounters is one program's section. Available false with a Reason (and no maps)
 // means the counters could not be read: never zeros in place of unavailable. An available
 // section always carries every contract key, zero included (omitempty drops only a nil or
 // empty map); Counters holds the program's own counters (egress: decisions, addr_unreadable,
-// no_exe, event_lost) and is absent for a program that has none beyond the contracts.
+// no_exe, event_lost, owner_miss; owners: runs, bound) and is absent for a program that has
+// none beyond the contracts.
 type ProgramCounters struct {
 	Available bool              `json:"available"`
 	Reason    string            `json:"reason,omitempty"`

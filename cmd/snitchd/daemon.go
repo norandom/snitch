@@ -217,7 +217,8 @@ func (d *daemon) beat() error {
 func (d *daemon) serve() int { return runJobs(d.log, d.jobList()...) }
 
 // jobList: the heartbeat, the deadline, the stop signals, the event pump, the reloads, and,
-// when configured, the learned-file writer, the API and the mode follower with its status writer.
+// when configured, the learned-file writer, the API, the spec's own jobs (jobs_split.go) and
+// the mode follower with its status writer.
 func (d *daemon) jobList() []jobs.Job {
 	r := &reloader{path: d.cfg.rules, overlay: d.cfg.overlay, paths: []string{d.cfg.rules, d.cfg.overlay},
 		st: &d.st, programs: mapOps(d.objs.Programs), rules: mapOps(d.objs.Rules), load: loadRules, log: d.log, after: d.dns.recompile, onFull: d.dns.evictorFor, compiled: d.dns.compiledCount}
@@ -233,6 +234,7 @@ func (d *daemon) jobList() []jobs.Job {
 	}
 	js = append(js, d.apiJobs(r)...)
 	js = append(js, d.dnsJobs(r)...)
+	js = append(js, d.splitJobs()...)
 	return append(js, d.modeJobs()...)
 }
 

@@ -60,7 +60,11 @@ deadline, or `""`), `kept` and `source`; `kill`, the kill switch; `learning`; `r
 counts and the two file names; `rulesError` (`""`, or the last failed reload); `started`,
 `counting`, `dns`, `counters`; and `hook`, the kernel hook's state with its one-sentence
 `reason`. A fact the daemon omits is not reported by it: an older daemon sends no `hook`, and
-a front end shows no hook warning then.
+a front end shows no hook warning then. `counters.owners` is the daemon's socket-owner
+lookups: available with its own totals `runs` and `bound`, or unavailable with a `reason` (the
+iterator could not be loaded; such a daemon still books parked bytes to the `unresolved` row
+after two lookups), and the egress counter `owner_miss` counts those bookings; a daemon without
+byte counting sends neither the section nor the count.
 
 The tray asks for the state when a connection opens and every 5 s after, and it shows one
 state at a time, the first that holds of: daemon not running, kernel hook inactive, kill

@@ -172,10 +172,12 @@ An off tap retains address rules and reports its counters and sizes as zero:
 ```
 
 `counters` carries the kernel programs' own counters, read from their maps at the time of the
-request: one object for the egress program (`egress`) and one for the DNS tap (`dns`). It comes
-after `dns` (before `hook`) in the status and is absent only on older daemons; every field above keeps its name, type
-and meaning. Every value is a total since the kernel programs were loaded (a daemon restart
-loads them anew and starts from zero). Every reader may read it, like the rest of `status`.
+request: one object for the egress program (`egress`), one for the DNS tap (`dns`) and, on this
+version, one for the daemon's socket-owner lookups (`owners`). It comes after `dns` (before
+`hook`) in the status and is absent only on older daemons; every field above keeps its name,
+type and meaning. Every value is a total since the kernel programs were loaded (a daemon
+restart loads them anew and starts from zero). Every reader may read it, like the rest of
+`status`.
 
 Each object has `available`. When it is `true`, `contracts` holds every runtime-contract
 counter of that program, zero included (a key is never omitted because its value is zero), and
@@ -187,6 +189,7 @@ the egress object also has `counters`, the program's own counters:
 | `egress.counters` | `addr_unreadable` | destinations the program could not read (allowed, no event) |
 | `egress.counters` | `no_exe` | connections of a task with no executable file (decided as program 0) |
 | `egress.counters` | `event_lost` | events lost to a full ring buffer (the verdict stands; complements `dropped`) |
+| `egress.counters` | `owner_miss` | parked bytes the daemon could not bind to a program: booked to the `unknown` row (`origin: "unresolved"`) by the second owner lookup that did not find the socket. Counted by the daemon, not the kernel, which keeps this slot at zero |
 | `egress.contracts` | `kill_slot` | the kill-switch slot was unreadable: allowed as `allow-stale` |
 | `egress.contracts` | `control_slot` | the control slot was unreadable: allowed as `allow-stale` |
 | `egress.contracts` | `rule_verdict` | a matched rule's verdict was neither allow nor deny: allowed in every mode, as `allow-monitor` with the rule id kept |
@@ -196,18 +199,27 @@ the egress object also has `counters`, the program's own counters:
 
 The tap's own counters stay in the `dns` object above; `counters.dns` has no `counters` map.
 
+`owners` reports the socket-owner iterator the daemon runs to name the program behind bytes it
+saw no connection for (`origin`, [snapshot](#snapshot)). With the iterator loaded, `counters`
+holds the daemon's own totals since it started: `runs`, the owner lookups, and `bound`, the
+cookies they bound to a program; the misses are the egress counter `owner_miss`. An iterator
+that could not be loaded is `available` `false` with the reason, and such a daemon still books
+parked bytes to `unresolved` after two lookups. The section is absent on a daemon without byte
+counting (nothing is parked then).
+
 **A non-zero contract counter indicates a defect: report it** (with the daemon's version and
 the status reply). A contract is an assumption the kernel code rests on; a violation never
 denies or drops anything, it resolves to allow (egress) or pass (DNS tap) and is counted here.
-The four `egress.counters` are ordinary operating counts, not defects. See
+The five `egress.counters` are ordinary operating counts, not defects. See
 `docs/c-hardening.md` for the contracts.
 
 ```json
 "counters": {
   "egress": {"available": true,
-             "counters": {"addr_unreadable": 0, "decisions": 51200, "event_lost": 0, "no_exe": 3},
+             "counters": {"addr_unreadable": 0, "decisions": 51200, "event_lost": 0, "no_exe": 3, "owner_miss": 2},
              "contracts": {"control_slot": 0, "kill_slot": 0, "mode": 0, "rule_verdict": 0}},
-  "dns": {"available": true, "contracts": {"dot_range": 0, "name_shape": 0}}}
+  "dns": {"available": true, "contracts": {"dot_range": 0, "name_shape": 0}},
+  "owners": {"available": true, "counters": {"runs": 40, "bound": 12}}}
 ```
 
 When a program's counters cannot be read, its object says so instead of reporting zeros:
@@ -219,9 +231,10 @@ is still sent. With the tap off, `counters.dns` carries the same reason as the `
 ```json
 "counters": {
   "egress": {"available": true,
-             "counters": {"addr_unreadable": 0, "decisions": 51200, "event_lost": 0, "no_exe": 3},
+             "counters": {"addr_unreadable": 0, "decisions": 51200, "event_lost": 0, "no_exe": 3, "owner_miss": 2},
              "contracts": {"control_slot": 0, "kill_slot": 0, "mode": 0, "rule_verdict": 0}},
-  "dns": {"available": false, "reason": "flag"}}
+  "dns": {"available": false, "reason": "flag"},
+  "owners": {"available": false, "reason": "load program: operation not permitted"}}
 ```
 
 `hook` reports whether `bpf` is in the kernel's active LSM list (`/sys/kernel/security/lsm`)

@@ -17,7 +17,7 @@ type egressSlot struct {
 // slot, and index order is ABI. Each name carries its section instead of taking it from its
 // position in one list: owner_miss (slot 8) follows the four contracts and is still a counter.
 // The kernel leaves that slot at zero; the daemon serves its own count of owner misses under
-// the name (2.3).
+// the name (withOwnerMiss, 2.3).
 var egressSlots = []egressSlot{
 	{"decisions", false},       // 0: decide() reached the verdict chain
 	{"addr_unreadable", false}, // 1: the destination could not be read: allowed, no event
@@ -83,12 +83,39 @@ func dnsContractCounters(read func() (dns.Contracts, error), on bool, reason str
 	return api.ProgramCounters{Available: true, Contracts: named(dnsContractNames, []uint64{c.NameShape, c.DotRange})}
 }
 
-// egressCounters is the status's egress section from the loaded program's snitch_stats.
+// egressCounters is the status's egress section from the loaded program's snitch_stats, with
+// the daemon's own owner-miss count in place of the reserved slot's zero (desktop-split 2.3).
 func (a apiState) egressCounters() api.ProgramCounters {
 	if a.egressStats == nil {
 		return unavailable("snitch_stats: no reader")
 	}
-	return egressCounters(a.egressStats)
+	return withOwnerMiss(egressCounters(a.egressStats), a.ownerMiss())
+}
+
+// ownerMiss is the daemon's count of owner misses: zero without owner lookups.
+func (a apiState) ownerMiss() uint64 {
+	if a.owners == nil {
+		return 0
+	}
+	return a.owners.miss.Load()
+}
+
+// ownersCounters is the status's owners section: nil, absent on the wire, without owner lookups.
+func (a apiState) ownersCounters() *api.ProgramCounters {
+	if a.owners == nil {
+		return nil
+	}
+	return a.owners.counters()
+}
+
+// withOwnerMiss serves the daemon's count under owner_miss in the counters of an available
+// egress section, in place of what the kernel's reserved slot read: the kernel keeps that slot
+// at zero and never counts misses, the daemon does. An unavailable section has no map for it.
+func withOwnerMiss(c api.ProgramCounters, miss uint64) api.ProgramCounters {
+	if c.Counters != nil {
+		c.Counters["owner_miss"] = miss
+	}
+	return c
 }
 
 func countersStatus(egress, dnsTap api.ProgramCounters) *api.CountersStatus {

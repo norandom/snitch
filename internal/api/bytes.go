@@ -130,6 +130,14 @@ func (t *Table) LookupPass(now time.Time) int {
 	return t.agePending(now)
 }
 
+// Parked is how many cookies have bytes parked. The daemon asks before it walks the kernel's
+// socket owners, so a host where nothing is parked never runs the iterator.
+func (t *Table) Parked() int {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	return len(t.pending)
+}
+
 // agePending books the bytes of every cookie missedLookups did not find to the unresolved
 // row, at the time they arrived; it returns how many cookies it booked (lock held).
 func (t *Table) agePending(now time.Time) (booked int) {

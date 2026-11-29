@@ -69,7 +69,11 @@ func TestOperatorWatchContracts(t *testing.T) {
 }
 
 // The API's job list carries the operator watch next to the server; both end with the context.
+// Byte counting is on here, so apiJobs also builds the owner lookup: the loader is the stub,
+// swapped and restored, as no test loads a kernel object (the seam of owners_iterator.go).
 func TestApiJobsIncludeTheOperatorWatch(t *testing.T) {
+	loadOwners = func() (ownersIterator, error) { return ownersIterator{}, errors.New("stub") }
+	defer func() { loadOwners = loadOwnersIterator }()
 	var logs []string
 	d := newAPIDaemon(t, sourceFlag, &logs)
 	d.cfg.api = filepath.Join(t.TempDir(), "run", "api.sock")

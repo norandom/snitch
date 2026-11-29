@@ -78,6 +78,39 @@ or `dns tap off: <reason>`. Events show names as `-> 1.1.1.1:443 (www.example.or
 `snitchd status` shows `dns: on seen N ignored N cache N names N compiled N` or
 `dns: off: <reason>`.
 
+## Owners
+
+Bytes the daemon sees on a socket it never saw connect (a connection that existed before it
+started, or one a peer opened and this host answers) are parked until the socket's owner is
+looked up. While any cookie is parked, at most every 10 s, the daemon reads the host's socket
+table, walks the kernel's socket-owner iterator (`bpf/owners.bpf.c`, a separate read-only
+object loaded and attached at start; not pinned, so it dies with the daemon) and binds each
+parked socket to its owner: a configured program by its name, any other by its executable path
+(program `unknown` on the wire, with the path). A cookie two lookups do not find goes to the
+`unknown` row with `origin: "unresolved"`, which the clients label `unidentified`, and is
+counted as `owner_miss`.
+
+`inbound` is told from `earlier` from the host's own socket table, read at each lookup: an
+established TCP socket whose local port is one some socket listens on is the reply side of a
+connection a peer opened (`inbound`); every other socket the iterator finds existed before the
+daemon started (`earlier`). The table comes over netlink (`NETLINK_SOCK_DIAG`, a dump of the
+established and listening TCP sockets of IPv4 and IPv6; a socket in any other state is
+`earlier` by that definition and is not asked for): a socket's cookie is not its inode, so
+`/proc/net/tcp` cannot be joined to it, and a process that both accepts and connects cannot be
+asked through its pid; the
+kernel's socket diagnostics carry the same cookie the bytes are counted under, the state and
+the local port. The daemon only reads which sockets exist; nothing here decides on a connection
+or a packet. A dump that fails skips the lookup: one line per streak, and the parked cookies
+wait for the next one, never labelled on a guess.
+
+The iterator is optional. A load failure is one `owners iterator unavailable: <reason>` line at
+start; `snitchd status` then shows `owners: miss N since <time>; iterator unavailable:
+<reason>`, the status reply's `counters.owners` says `available` false with the reason, and the
+lookups still run without it (each finds nothing), so parked bytes become `unidentified` after
+two of them instead of piling up. A loaded iterator shows `iterator loaded`, and
+`counters.owners` carries `runs` and `bound`. Without byte counting nothing is parked, and the
+line and the section are absent. The `owners:` line comes after `dns:` and before `version:`.
+
 ## Service
 
 `systemd/snitchd.service` runs the daemon as root from boot with the default rules
@@ -118,8 +151,9 @@ With the service running (any daemon started without `-mode`), `sudo snitchd tri
 10m` turns deny-by-default on for a bounded time (default 10 min, 1 to 60; verb flags such as
 `-extend` go before the duration) and prints the deadline; `-extend` restarts the 60 minute
 cap from now. `snitchd status` shows one line per fact with stable keys (`daemon:`, `mode:`,
-`trial:`, `kept:`, `kill:`, `hook:`, `learning:`, `rules:`, `status:`, `dns:`, `version:`; exit
-1 when the daemon is not running, 0 otherwise — including when the hook is inactive). The
+`trial:`, `kept:`, `kill:`, `hook:`, `learning:`, `rules:`, `status:`, `dns:`, `owners:`,
+`version:`; exit 1 when the daemon is not running, 0 otherwise — including when the hook is
+inactive). The
 `hook:` line follows `kill:` with the sentence from [Kernel hook](#kernel-hook), or
 `kernel hook inactive: connections are neither seen nor blocked; run as root to see whether a reboot is pending`
 when run without root while inactive. `snitchd trial` and `snitchd keep` (and their

@@ -208,3 +208,35 @@ func TestBytesCookiesExpire(t *testing.T) {
 	}
 	checkCookies(t, tb)
 }
+
+// Parked counts the cookies with bytes parked, for the daemon's owner lookup (desktop-split
+// 2.3): zero on an empty table and after a bind, a lookup that books, or an event's claim; a
+// sweep leaves it as it was; bytes of zero park nothing.
+func TestParkedCountsTheCookiesWithParkedBytes(t *testing.T) {
+	c := newClock()
+	tb := newTable(c)
+	tb.AddBytes(9, 0, c.now())
+	if n := tb.Parked(); n != 0 {
+		t.Fatalf("zero bytes park nothing: %d", n)
+	}
+	tb.AddBytes(9, 100, c.now())
+	tb.AddBytes(7, 40, c.now())
+	if n := tb.Parked(); n != 2 {
+		t.Fatalf("two cookies parked, Parked says %d", n)
+	}
+	tb.Prune(c.now())
+	if n := tb.Parked(); n != 2 {
+		t.Fatalf("a sweep does not age parked bytes: %d", n)
+	}
+	tb.Observe(cookieEv(ev("curl", "1.1.1.1", 443, "allow-rule"), 7))
+	tb.BindOwner(9, "sshd", "/usr/sbin/sshd", OriginInbound, c.now())
+	if n := tb.Parked(); n != 0 {
+		t.Fatalf("a claimed and a bound cookie leave nothing parked: %d", n)
+	}
+	tb.AddBytes(5, 10, c.now())
+	tb.LookupPass(c.now())
+	tb.LookupPass(c.now())
+	if n := tb.Parked(); n != 0 {
+		t.Fatalf("a booked cookie is no longer parked: %d", n)
+	}
+}
