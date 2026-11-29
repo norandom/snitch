@@ -9,8 +9,13 @@ closed; nothing is pushed; pushes, tags and releases are the operator's.
 
 ## Waiting on the operator
 
-- The root check of task 2.7, on the dev VM: `cd /home/mc/Source/snitch && sudo
-  scripts/root-checks.sh --at 993cd79`; paste the output into the Implementation Notes of
+- The root check of task 2.7, on the dev VM. The commits are NOT pushed, so the VM's
+  clone lacks them: copy the bundle first. On chandali: `/tmp/opencode/desktop-split/
+  desktop-split.bundle` (`git bundle create desktop-split.bundle origin/main..main`, sha256
+  16646a52e86c8dd20940c470558d92df051771dc1d8b01e05d0e5297bd17c925; recreate it if /tmp
+  was cleared). On the VM: `cd ~/Source/snitch && git fetch ~/desktop-split.bundle
+  main:refs/heads/desktop-split && sudo scripts/root-checks.sh --at 993cd79`; paste the
+  output into the Implementation Notes of
   `.kiro/specs/desktop-split/tasks.md`. On success it prints `RESULT owners-check PASS`
   after `O1 owners iterator loaded`, `O2` (a listener's accepted socket, `inbound`) and `O3`
   (a connection older than the daemon, `earlier`). This is the FIRST real load of the

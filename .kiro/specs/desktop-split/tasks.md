@@ -232,7 +232,7 @@ Rules for this spec:
   - Done when: the operator's pasted run is recorded in the notes
   - _Boundary: scripts/root-checks.sh, scripts/owners-check.sh (the step's helper) with its replay fixtures, CLAUDE.md, docs/c-hardening.md, docs/rugged.md, docs/development.md (one line each: they describe the root checks' steps)_
   - _Requirements: 5.4, 11.7_
-  - _Blocked: awaiting the operator's run. The step is committed (993cd79); run on the dev VM: `cd /home/mc/Source/snitch && sudo scripts/root-checks.sh --at 993cd79` and paste the output into the Implementation Notes._
+  - _Blocked: awaiting the operator's run. The step is committed (993cd79) on the workstation's local `main`, which is NOT pushed: the dev VM's clone does not have it (first attempt, 2026-11-29: `fatal: invalid reference: 993cd79`). Bring the commits over first, then run and paste the output into the Implementation Notes. Transfer, without a push: on chandali `git bundle create desktop-split.bundle origin/main..main` (made: `/tmp/opencode/desktop-split/desktop-split.bundle`, sha256 16646a52e86c8dd2..., 60 commits from 5da5dc9), copy it to the VM, there `cd ~/Source/snitch && git fetch ~/desktop-split.bundle main:refs/heads/desktop-split`, then `sudo scripts/root-checks.sh --at 993cd79`. Or push `main` and `git pull` on the VM._
 
 - [ ] 3. Increment 3: the process trace
 - [x] 3.1 The trace in the kernel event, decoded
