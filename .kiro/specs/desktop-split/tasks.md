@@ -247,7 +247,7 @@ Rules for this spec:
     flag, and the diff adds no line before the verdict assignment
   - _Boundary: bpf/snitch.bpf.c, bpf/contract.h, internal/bpf/gen.go, internal/bpf (generated), internal/bpf/abi_test.go, cmd/snitchd/decode.go, cmd/snitchd/decode_test.go, cmd/snitchd/fuzz_test.go_
   - _Requirements: 5.5, 6.1, 6.3, 6.5, 6.6_
-- [ ] 3.2 Name and serve the trace
+- [x] 3.2 Name and serve the trace
   - Ancestors are named from the loaded programs and the path cache of 2.4; events and table
     entries serve the trace and the cut flag as optional facts; the API document gains the
     example
@@ -814,3 +814,18 @@ Rules for this spec:
   disclosed a harness fault of their own on the way (arguments that never ran; a grep that
   missed a tab): count only from runs that demonstrably built and executed.
   The pipeline's whole lint set is green on 2462ba9.
+- 3.2: closed after three review rounds and with the pipeline's lint set green on 0d50bf0.
+  On record. The naming order is CACHE-FIRST by the executable identity the kernel read for
+  the slot (the configured program, else the path remembered for that identity, else `/proc`
+  while the ancestor lives, on a miss only, else the pid alone): the controller's brief had
+  `/proc` first, and the review showed that wrote an unverified read under the slot's
+  identity on every event, multiplying the limit of 2.4 by up to eight. Costs as measured
+  (strace at the pump): a remembered ancestor 0 readlinks; a never-seen live ancestor 1; an
+  ancestor already gone at its first sight one failing readlink per slot per event (it stays
+  its pid alone); a zero identity one per event. A step's `program` is always by the
+  identity; its `path` comes from the one read by pid, which is not compared with the
+  identity. Rounds two and three were wording: two added sentences were untrue, and an audit
+  of 42 absolutes in the added text found one more word. design.md's Data Contracts example
+  was amended (1560b0a: the trace lists ancestors only). A row carries the trace of its most
+  recent event that has one, so a row's trace can be newer than the last event line a client
+  received. For 4.4: the popup renders the trace through the shared rendering of 3.3.
