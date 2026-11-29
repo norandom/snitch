@@ -1,12 +1,13 @@
 // The in-container deb smoke (ci-debs tasks 6.1-6.4, requirements 4.3, 4.4,
-// 5.3, 5.4; desktop-split tasks 1.3 and 1.4, requirements 1.3, 1.4, 1.6, 11.2,
-// 11.3): the debs installed and driven for real in each contract distro's own
+// 5.3, 5.4; desktop-split tasks 1.3, 1.4 and 1.7, requirements 1.3, 1.4, 1.6, 11.2,
+// 11.3, 12.2): the debs installed and driven for real in each contract distro's own
 // userspace, inside containers, from one `dagger call`. The assertions are
 // the design's groups - ci-debs' ten and desktop-split's eleventh to
-// thirteenth: the base alone, the upgrade from the released 1.2.0 package, and
-// the KDE package, into which the tray's headless exercise (group 8) moved,
-// after its install - every one named in the log as it passes or fails, and
-// any failure exits non-zero naming its group.
+// fifteenth: the base alone, the upgrade from the released 1.2.0 package, the
+// KDE package, into which the tray's headless exercise (group 8) moved,
+// after its install, and the front-end guide's example against the stand-in
+// with only the base installed - every one named in the log as it passes or
+// fails, and any failure exits non-zero naming its group.
 //
 // The mechanism was decided by probing, and the committed shape is what the
 // probes left standing:
@@ -166,6 +167,11 @@ docker cp /smoke/tray-check.sh "$S:/smoke/tray-check.sh" || die "stage: the harn
 docker cp /smoke/groups/8-tray-headless.sh "$S:/smoke/8-tray-headless.sh" || die "stage: group 8's script never reached the sibling"
 docker exec "$S" chmod 0755 /smoke/fakedaemon
 
+# The front-end guide's example (docs/frontends.md), staged as the repository
+# ships it - executable - for group 15: it is a front end like any third
+# party's, run against the stand-in with only the base installed.
+docker cp /smoke/frontend-example.sh "$S:/smoke/frontend-example.sh" || die "stage: the front-end example never reached the sibling"
+
 # group runs one assertion group's script inside the sibling. The group's
 # script prints its evidence and, on failure, its own FAIL line before its
 # non-zero exit; the driver adds the verdict, so both the detail and the
@@ -193,12 +199,16 @@ group "9 boot setting" "9-boot-setting.sh"
 # and the same host again, for the KDE package, which installs the base it
 # depends on and purges both at its end. Group 8, the tray's headless
 # exercise, runs from inside group 13 at the KDE package's install: the
-# exercise follows the files it needs to the package that ships them now. The
-# groups run before the lintian step because that step judges the deb FILES in
-# this driver, not the sibling, and stays the smoke's last word.
+# exercise follows the files it needs to the package that ships them now.
+# Group 15, the front-end guide's example, runs last of the sibling's groups:
+# from the same empty host it installs the base alone, runs the example
+# against the stand-in and purges the base again. The groups run before the
+# lintian step because that step judges the deb FILES in this driver, not the
+# sibling, and stays the smoke's last word.
 group "11 base alone" "11-base-alone.sh"
 group "12 upgrade from 1.2.0" "12-upgrade.sh"
 group "13 KDE package" "13-kde-package.sh"
+group "15 front-end example" "15-front-end-example.sh"
 
 # Group 10 runs HERE, not in the sibling: lintian judges the deb FILE against
 # the policy profile - no installed state involved - and this driver IS the
@@ -1333,6 +1343,135 @@ rm -rf "$stubbin" /tmp/g13.expect /tmp/g13.*
 say "purged again, no package and no entry left; for snitch-kde $kdever over the base $PKGVER: the same-version dependency (refused at $oldver), files and modes without a maintainer script, a user's disabling entry kept through install, upgrade and removal, a removal that leaves the base and its services, and the entry back after a reinstall"
 `
 
+// smokeFrontEndExampleScript is assertion group 15 (desktop-split task 1.7,
+// requirements 12.2, 12.3, 1.4): the front-end guide's complete example
+// (docs/frontends.md, scripts/frontend-example.sh) run as a third party would
+// run it - the file as the repository ships it, with nothing but the base
+// package installed. The group installs the base alone, starts the stand-in
+// as group 11 does (root, so the socket is root-owned and the client accepts
+// it), reads the defined state through the installed client, and runs the
+// example with its answer b on standard input: the non-interactive form of
+// the one code path the terminal uses. The stand-in emits only once the
+// example says it listens, four events in the policy's order: one a rule
+// decided, two to a local destination (the second in its IPv4-mapped form:
+// two artificial lines the real daemon never sends, since the kernel allows
+// a local destination before any rule and turns the mapped form into its
+// IPv4 form first - they prove the example's own check, which must hold for
+// any daemon that emits the form), and the question. The example must show
+// the state, pass over the three, ask once naming program, destination,
+// protocol and port, and print the daemon's answer. The rule.add is then
+// proven the way the harness proves it: the stand-in's own record of the
+// edit, and the effective rules read back through `snitch api`. Nothing here
+// asks for a mode or a service: the stand-in stays in monitor mode, and the
+// group purges the base it installed.
+const smokeFrontEndExampleScript = `#!/usr/bin/env bash
+set -uo pipefail
+die() { echo "smoke: $DISTRO: 15 front-end example: FAIL: $*"; exit 1; }
+say() { echo "smoke: $DISTRO: 15 front-end example: $*"; }
+
+# The group begins where group 13's purge left the sibling: no package at all, so the
+# example runs with the base alone and nothing of a desktop.
+dpkg -s snitch >/dev/null 2>&1 && die "snitch is installed at the start of the group (the purge before it did not happen)"
+dpkg -s snitch-kde >/dev/null 2>&1 && die "snitch-kde is installed at the start of the group: the example must run with the base alone"
+
+# 1. The base alone, installed as the other groups install it, and the example staged by
+# the driver beside the stand-in: executable, as the repository ships it.
+dpkg -i /deb.deb </dev/null >/tmp/g15.out 2>&1 || { rc=$?; cat /tmp/g15.out; die "dpkg -i of the base alone exited $rc"; }
+grep -q "Setting up snitch" /tmp/g15.out || { cat /tmp/g15.out; die "dpkg never set the package up"; }
+dpkg -s snitch-kde >/dev/null 2>&1 && die "snitch-kde is installed: the example ran with more than the base"
+[ -x /smoke/frontend-example.sh ] || die "/smoke/frontend-example.sh is not staged as an executable"
+
+# 2. The stand-in, started as group 11 starts it: it serves the daemon's API on a private
+# socket from commands on a fifo this shell holds open, and records every rule edit it
+# accepts on its stdout. Both run as this shell (root), so the socket is root-owned and the
+# client accepts it as the daemon's.
+work=$(mktemp -d) || die "mktemp -d gave no private directory for the stand-in's socket"
+sock="$work/api.sock"
+mkfifo "$work/in"
+exec 9<>"$work/in"
+fake=""
+cleanup() {
+	[ -z "$fake" ] || kill "$fake" 2>/dev/null
+	exec 9>&-
+	rm -rf "$work" /tmp/g15.out
+}
+trap cleanup EXIT
+/smoke/fakedaemon -api "$sock" <&9 >"$work/fake.out" 2>"$work/fake.err" &
+fake=$!
+for _ in $(seq 1 50); do
+	[ -S "$sock" ] && break
+	sleep 0.1
+done
+[ -S "$sock" ] || { cat "$work/fake.err"; die "the stand-in never served $sock"; }
+
+# The defined state, read through the installed client: the stand-in's own base rules, and
+# no rule yet for the address the question will name. ask_api is one request over the
+# daemon's protocol, answered with one line.
+ask_api() { /usr/bin/snitch api -api "$sock" "$1" </dev/null; }   # ask_api <request line>
+addr=8.8.4.4; name=dns.google   # the question's destination: public, by no rule covered
+rules_now=$(ask_api '{"type":"rules","id":1}') || die "a rules request against the stand-in exited $?"
+case "$rules_now" in *'"to":"'"$addr"'"'*) die "the stand-in already holds a rule for $addr: not the defined state" ;; esac
+
+# 3. The example, with its answer b on standard input: the form a script or a test uses, on
+# the same code path as the terminal's. It shows the state and says when it listens; the
+# stand-in emits only once it does, in the policy's order: an event a rule decided, an event
+# to a local destination, the same destination in the IPv4-mapped form, then the question.
+# The two local lines are artificial - the real daemon never sends them: the kernel allows a
+# local destination before any rule, and its program turns the mapped form into its IPv4
+# form before the daemon sees it (decide, bpf/snitch.bpf.c). They prove the example's own
+# check, which must hold for any daemon that emits either form.
+now_ms() { date +%s%3N; }
+wait_for() { # wait_for <seconds> <interval> <command...>: polls until the command succeeds
+	local deadline=$1 interval=$2
+	deadline=$(( $(now_ms) + deadline * 1000 )); shift 2
+	until "$@"; do
+		[ "$(now_ms)" -ge "$deadline" ] && return 1
+		sleep "$interval"
+	done
+}
+gone() { ! kill -0 "$1" 2>/dev/null; }   # gone <pid>: the process ended
+has() { grep -qF -- "$2" "$1"; }         # has <file> <text>
+holds() { case $1 in *"$2"*) return 0 ;; esac; return 1; }   # holds <text> <part>
+printf 'b\n' | /smoke/frontend-example.sh -api "$sock" >"$work/example.out" 2>"$work/example.err" &
+example=$!
+wait_for 20 0.2 grep -qxF 'listening for events' "$work/example.out" || { kill "$example" 2>/dev/null; cat "$work/example.out" "$work/example.err"; die "the example never subscribed to the stand-in"; }
+printf 'event curl /usr/bin/curl 1.1.1.1 443 tcp allow-rule\n' >&9
+printf 'event curl /usr/bin/curl 192.168.1.1 443 tcp deny-default\n' >&9
+printf 'event curl /usr/bin/curl ::ffff:192.168.1.1 443 tcp deny-default\n' >&9   # artificial: the mapped form
+printf 'event curl /usr/bin/curl %s=%s 443 tcp allow-monitor\n' "$addr" "$name" >&9
+wait_for 20 0.2 gone "$example" || { kill "$example" 2>/dev/null; cat "$work/example.out" "$work/example.err"; die "the example did not end after its answer"; }
+wait "$example"; rc=$?
+out="$work/example.out"
+[ "$rc" -eq 0 ] || { cat "$out" "$work/example.err"; die "the example exited $rc"; }
+[ ! -s "$work/example.err" ] || { cat "$work/example.err"; die "the example wrote to stderr"; }
+has "$out" "state: daemon fake, mode monitor, trial none, kill switch clear, 13 rules" || { cat "$out"; die "the example did not show the stand-in's state"; }
+[ "$(grep -c '^question: ' "$out")" -eq 1 ] || { cat "$out"; die "the example asked $(grep -c '^question: ' "$out") questions, want one"; }
+has "$out" "event: curl to 1.1.1.1: allow-rule, not a question" || { cat "$out"; die "the example did not pass over the event a rule decided"; }
+has "$out" "event: curl to 192.168.1.1: a local destination never asks" || { cat "$out"; die "the example did not pass over the local destination"; }
+has "$out" "event: curl to ::ffff:192.168.1.1: a local destination never asks" || { cat "$out"; die "the example did not judge the IPv4-mapped local destination by its IPv4 form"; }
+has "$out" "question: curl wants $name ($addr), tcp port 443 (allow-monitor)" || { cat "$out"; die "the question does not name the program, the destination, the protocol and the port"; }
+has "$out" "daemon: rule added: curl to $addr/32 tcp port 443 deny (applies within 5 s)" || { cat "$out"; die "the daemon's answer to the rule is not shown"; }
+
+# 4. The proof that the rule.add reached the stand-in: its own record of the edit (one line,
+# the request as it arrived) and the effective rules as the installed client reads them
+# back - the deny by address, for the question's program, protocol and port, in the overlay.
+edits=$(grep -c '"type":"rule.add"' "$work/fake.out")
+[ "$edits" -eq 1 ] || { cat "$work/fake.out"; die "the stand-in recorded $edits rule edits, want the one"; }
+recorded=$(grep '"type":"rule.add"' "$work/fake.out")
+for literal in '"program":"curl"' "\"to\":\"$addr\"" '"verdict":"deny"' '"proto":"tcp"' '"port":443' '"note":"frontend-example '; do
+	has "$work/fake.out" "$literal" || die "the recorded rule.add lacks $literal: $recorded"
+done
+rules_now=$(ask_api '{"type":"rules","id":1}') || die "a rules request against the stand-in exited $? after the answer"
+holds "$rules_now" "\"to\":\"$addr/32\",\"protocol\":\"tcp\",\"port\":443,\"verdict\":\"deny\",\"note\":\"frontend-example " || die "the effective rules hold no deny for $addr: $rules_now"
+
+# 5. Back to no package, for the next run. (The closing say is the last command on purpose:
+# a script exits with the status of its last command, and the check that dpkg knows nothing
+# of snitch is a command that fails by design.)
+dpkg -P snitch </dev/null >/dev/null 2>&1 || die "dpkg -P left the package behind"
+dpkg -s snitch >/dev/null 2>&1 && die "snitch is still known to dpkg after the purge"
+say "with only the base installed: $(grep '^state: ' "$out"); $(grep '^question: ' "$out"); answered b, and the daemon answered: $(grep '^daemon: ' "$out"); the stand-in recorded one rule.add ($recorded) and its effective rules hold the deny; purged again, dpkg knows nothing of snitch"
+`
+
 // Smoke is the deb's in-container proof on one contract distro (R5.3): the
 // same deb the release publishes, installed and driven inside the distro's
 // own userspace, systemd as PID 1 included, every assertion group named in
@@ -1381,7 +1520,8 @@ func (c *Snitch) Smoke(
 		return fmt.Errorf("smoke: %s: deb: %w", distro, err)
 	}
 	fmt.Printf("smoke: %s: deb\n", distro)
-	return c.smokeDistro(ctx, distro, image, deb, fakeDaemon(source), source.File("scripts/tray-check.sh"), version, dockerSocket)
+	return c.smokeDistro(ctx, distro, image, deb, fakeDaemon(source), source.File("scripts/tray-check.sh"),
+		source.File("scripts/frontend-example.sh"), version, dockerSocket)
 }
 
 // DebRelease is the release job's one command (ci-debs task 6.5, R5.5, the
@@ -1429,9 +1569,11 @@ func (c *Snitch) DebRelease(
 	}
 	fmt.Println("deb-release: deb")
 	// The tray exercise's props, built once for both smokes (the same cached
-	// build either side would reach for).
+	// build either side would reach for), and the front-end example group 15
+	// runs from the repository as it is.
 	fake := fakeDaemon(source)
 	trayCheck := source.File("scripts/tray-check.sh")
+	example := source.File("scripts/frontend-example.sh")
 	// Both contract distros, the design's diagram order (ubuntu, then
 	// forky). Each smoke prints its own group lines and PASS verdict; the
 	// composite names the distro that failed and publishes nothing - the
@@ -1442,7 +1584,7 @@ func (c *Snitch) DebRelease(
 			fmt.Printf("deb-release: smoke %s: FAIL\n", distro)
 			return nil, fmt.Errorf("deb-release: smoke %s: %w", distro, err)
 		}
-		if err := c.smokeDistro(ctx, distro, image, deb, fake, trayCheck, version, dockerSocket); err != nil {
+		if err := c.smokeDistro(ctx, distro, image, deb, fake, trayCheck, example, version, dockerSocket); err != nil {
 			fmt.Printf("deb-release: smoke %s: FAIL\n", distro)
 			return nil, fmt.Errorf("deb-release: smoke %s: %w", distro, err)
 		}
@@ -1466,10 +1608,11 @@ func (c *Snitch) smokeDistro(
 	deb *dagger.Directory,
 	fake *dagger.File,
 	trayCheck *dagger.File,
+	example *dagger.File,
 	version string,
 	dockerSocket *dagger.Socket,
 ) error {
-	ctr := smokeContainer(distro, image, version, deb, fake, trayCheck, dockerSocket)
+	ctr := smokeContainer(distro, image, version, deb, fake, trayCheck, example, dockerSocket)
 
 	// The socket probe: the daemon behind the argument must answer before any
 	// of the smoke's work runs - a wrong socket is the smoke's infrastructure
@@ -1527,8 +1670,10 @@ func (c *Snitch) smokeLog(ctx context.Context, ctr *dagger.Container, distro Dis
 // together with the group scripts, and the socket mounts where the
 // docker CLI expects it. The driver runs as root on purpose: it reads no git
 // (no guards run here - Deb's proof already ran), so the runner-uid pattern
-// has nothing to own.
-func smokeContainer(distro Distro, image, version string, deb *dagger.Directory, fake *dagger.File, trayCheck *dagger.File, dockerSocket *dagger.Socket) *dagger.Container {
+// has nothing to own. The front-end guide's example is mounted beside the
+// tray harness: the file as the repository ships it, for group 15 to stage
+// into the sibling.
+func smokeContainer(distro Distro, image, version string, deb *dagger.Directory, fake *dagger.File, trayCheck *dagger.File, example *dagger.File, dockerSocket *dagger.Socket) *dagger.Container {
 	return dag.Container().
 		From(image).
 		WithExec([]string{"apt-get", "update"}).
@@ -1550,6 +1695,7 @@ func smokeContainer(distro Distro, image, version string, deb *dagger.Directory,
 		WithMountedDirectory("/deb", deb).
 		WithMountedFile("/smoke/fakedaemon", fake).
 		WithMountedFile("/smoke/tray-check.sh", trayCheck).
+		WithMountedFile("/smoke/frontend-example.sh", example).
 		WithNewFile("/smoke/run.sh", smokeDriverScript).
 		WithNewFile("/smoke/groups/1-conffile-keep.sh", smokeConffileKeepScript).
 		WithNewFile("/smoke/groups/2-fresh-install.sh", smokeFreshInstallScript).
@@ -1562,7 +1708,8 @@ func smokeContainer(distro Distro, image, version string, deb *dagger.Directory,
 		WithNewFile("/smoke/groups/9-boot-setting.sh", smokeBootSettingScript).
 		WithNewFile("/smoke/groups/11-base-alone.sh", smokeBaseAloneScript).
 		WithNewFile("/smoke/groups/12-upgrade.sh", smokeUpgradeScript).
-		WithNewFile("/smoke/groups/13-kde-package.sh", smokeKdePackageScript)
+		WithNewFile("/smoke/groups/13-kde-package.sh", smokeKdePackageScript).
+		WithNewFile("/smoke/groups/15-front-end-example.sh", smokeFrontEndExampleScript)
 }
 
 // fakeDaemon builds the tray exercise's stand-in: the harness's own build
