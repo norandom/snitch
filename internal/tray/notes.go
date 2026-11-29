@@ -1,8 +1,8 @@
-// notes.go: the texts of the state notices (7.1 to 7.6), the question (5.1, 5.2, 5.6) and the
-// outcome of an answer (6.7, 6.8), one function per kind. Texts are
-// plain; the notification adapter escapes them for body markup. A notice never has actions
-// and closes on its own: 10 s, or 30 s and urgent for the attention states (kill switch,
-// rules error, daemon gone), so those are not missed (7.8, design "Notices").
+// notes.go: the texts of the state notices (7.1 to 7.6), the question (5.1, 5.2, 5.3, 5.6) and
+// the outcome of an answer (6.7, 6.8), one function per kind. Texts are plain; the notification
+// adapter escapes them for body markup. A notice never has actions and closes on its own: 10 s,
+// or 30 s and urgent for the attention states (kill switch, rules error, daemon gone), so those
+// are not missed (7.8, design "Notices").
 //
 // Fail-safe implications: words only. No notice offers a button, so none can change the
 // daemon. The texts claim only what the tray knows: an API without answer is not proof that
@@ -117,19 +117,17 @@ func noteBack() Note {
 	return notice("daemon back", "snitchd answers again.")
 }
 
-// noteQuestion is the question about one connection (5.1, 5.2, 5.6): who, where, how, what
+// noteQuestion is the question about one connection (5.1, 5.2, 5.3, 5.6): who, where, how, what
 // happened, the counts when not zero, and the actions for a writer whose notification service
-// shows buttons (6.1). A reader's note says only the operator can decide (6.9), an unanswerable
-// one that the program cannot be identified (6.5); neither has actions. There is never a
-// "default" action, so a click on the body answers nothing (6.10). The note expires after 60 s,
-// the same time after which the tray itself closes it as unanswered (5.7, task 3.4); a blocked
-// connection is urgent.
+// shows buttons (6.1). The program is named by the one naming rule the terminal UI shares
+// (questionNames and ask.Label), so the daemon's wire name "unknown" is never shown. A reader's
+// note says only the operator can decide (6.9), an unanswerable one that the program cannot be
+// identified (6.5); neither has actions. There is never a "default" action, so a click on the
+// body answers nothing (6.10). The note expires after 60 s, the same time after which the tray
+// itself closes it as unanswered (5.7, task 3.4); a blocked connection is urgent.
 func noteQuestion(q ask.Question, waiting, dropped int, act, writer bool) Note {
 	e := q.Event
-	lines := []string{"Program: " + e.Program}
-	if e.Path != "" {
-		lines = append(lines, "Path: "+e.Path)
-	}
+	lines := questionNames(e)
 	if e.Name != "" {
 		lines = append(lines, "Name: "+e.Name)
 	}
@@ -142,11 +140,7 @@ func noteQuestion(q ask.Question, waiting, dropped int, act, writer bool) Note {
 	if waiting > 0 || dropped > 0 {
 		lines = append(lines, fmt.Sprintf("%d more waiting, %d dropped.", waiting, dropped))
 	}
-	who := q.Key.Who
-	if who == "" { // an unknown program without a path
-		who = e.Program
-	}
-	n := Note{Summary: "snitch: " + who + " wants " + q.Key.Dest,
+	n := Note{Summary: "snitch: " + ask.Label(e.Program, e.Path, e.Comm) + " wants " + q.Key.Dest,
 		Timeout: questionTime, Urgent: q.Blocked}
 	switch {
 	case !ask.Answerable(q):
@@ -158,6 +152,30 @@ func noteQuestion(q ask.Question, waiting, dropped int, act, writer bool) Note {
 	}
 	n.Body = strings.Join(lines, "\n")
 	return n
+}
+
+// questionNames are the lines that name the question's program, by the one naming rule the
+// terminal UI shares (ask.Label, 5.2, 5.3): a configured program by its name, followed by its
+// executable's path when the event carries one; a program outside the rules file by that path
+// alone, once; an event with neither by the label unidentified, with its process name on its
+// own line when it carries one.
+func questionNames(e api.Event) []string {
+	label := ask.Label(e.Program, e.Path, e.Comm)
+	if e.Program != "" && e.Program != ask.Unknown {
+		lines := []string{"Program: " + label}
+		if e.Path != "" {
+			lines = append(lines, "Path: "+e.Path)
+		}
+		return lines
+	}
+	if e.Path != "" {
+		return []string{"Program: " + label}
+	}
+	lines := []string{"Program: " + ask.Unidentified}
+	if e.Comm != "" {
+		lines = append(lines, "Process: "+e.Comm)
+	}
+	return lines
 }
 
 // noteRuleAdded is the daemon's outcome sentence for an accepted rule (6.7).

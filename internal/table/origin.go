@@ -1,8 +1,10 @@
-// origin.go holds the one naming rule of a connection row (Req 5.2, 5.3) and the marks of the
-// origins a row can carry. The daemon's wire name "unknown" (a program outside the rules file)
-// is never shown: a row is titled by its configured name, else by its executable's path, else
-// by the label unidentified with the row's process name. A row the daemon made without an
-// event (it looked the socket's owner up instead of seeing it connect) carries its origin.
+// origin.go names a connection row's program (Req 5.2, 5.3) and holds the marks of the origins
+// a row can carry. The naming rule itself lives once, in internal/ask (Label), where the tray's
+// notes read it too; this package's Label is its sanitised delegation. The daemon's wire name
+// "unknown" (a program outside the rules file) is never shown: a row is titled by its
+// configured name, else by its executable's path, else by the label unidentified with the row's
+// process name. A row the daemon made without an event (it looked the socket's owner up instead
+// of seeing it connect) carries its origin.
 //
 // Fail-safe implications: none on kernel egress. Pure functions over the daemon's strings;
 // everything returned is sanitised through internal/clean.
@@ -14,25 +16,12 @@ import (
 	"github.com/norandom/snitch/internal/clean"
 )
 
-// Label returns the name a row's program is shown by: its configured name when it has one,
-// else its executable's path, else unidentified with the process name comm in parentheses
-// when the row carries one.
+// Label returns the name a row's program is shown by, by the one naming rule of internal/ask
+// (its configured name, else its executable's path, else unidentified with the process name
+// comm in parentheses when the row carries one), sanitised for the terminal. Sanitising the
+// whole label replaces exactly the runes its parts would have had replaced one by one.
 func Label(program, path, comm string) clean.Safe {
-	if program != "" && program != ask.Unknown {
-		return clean.Text(program)
-	}
-	if path != "" {
-		return clean.Path(path)
-	}
-	return withComm(comm)
-}
-
-// withComm returns the unidentified label, with the sanitised process name when there is one.
-func withComm(comm string) clean.Safe {
-	if comm == "" {
-		return clean.Text(ask.Unidentified)
-	}
-	return clean.Join(clean.Text(ask.Unidentified), clean.Const(" ("), clean.Text(comm), clean.Const(")"))
+	return clean.Text(ask.Label(program, path, comm))
 }
 
 // Mark returns the origin mark of a row made without an event, "[inbound]" or "[earlier]",
