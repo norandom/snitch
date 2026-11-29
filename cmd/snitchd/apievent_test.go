@@ -92,8 +92,10 @@ func TestToEventIPv6AndUDP(t *testing.T) {
 	}
 }
 
-// Req 2.1: the program name "or unknown"; the path is what the kernel wrote, else /proc.
+// Req 2.1: the program name "or unknown"; the path is what the kernel wrote, else /proc, else
+// what the cache remembers for the executable (Req 5.1), else "".
 func TestToEventUnknownProgramPath(t *testing.T) {
+	freshPaths(t)
 	e := sample()
 	e.Program, e.Rule, e.Verdict = 0, 0, 0
 	setC(e.Path[:], "/tmp/curl-copy\x00")
@@ -106,9 +108,17 @@ func TestToEventUnknownProgramPath(t *testing.T) {
 	if got.Program != "unknown" || got.Path != "/proc/exe/of/4242" {
 		t.Fatalf("want the /proc fallback, got %q %q", got.Program, got.Path)
 	}
+	if got := exePaths.Get(exeKeyOf(&e)); got != "/proc/exe/of/4242" {
+		t.Fatalf("the path /proc gave is remembered for the executable, got %q", got)
+	}
+	got = toEvent(&e, nil, noProc, evNow, nil)
+	if got.Program != "unknown" || got.Path != "/proc/exe/of/4242" {
+		t.Fatalf("a vanished process keeps the path remembered for its executable, got %q %q", got.Program, got.Path)
+	}
+	freshPaths(t)
 	got = toEvent(&e, nil, noProc, evNow, nil)
 	if got.Program != "unknown" || got.Path != "" {
-		t.Fatalf("a vanished process without a path: unknown and no path, got %q %q", got.Program, got.Path)
+		t.Fatalf("a vanished process whose executable nobody saw: unknown and no path, got %q %q", got.Program, got.Path)
 	}
 }
 

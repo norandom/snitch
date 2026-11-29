@@ -149,3 +149,41 @@ func TestLearnerObservationsDoNotDisturbTheFlush(t *testing.T) {
 		t.Fatalf("the read must not clear the dirty flag: want one write, got %d", len(w.files))
 	}
 }
+
+// desktop-split 2.4 (Req 5.1, 5.2): the learned file names a program outside the rules file by
+// its executable path, also when the process was gone and the path came from the cache; only
+// an observation without any path is kept by its kernel identity.
+func TestLearnerFileNamesAGoneProgramByItsRememberedPath(t *testing.T) {
+	freshPaths(t)
+	var written *rules.File
+	l, err := newLearner(filepath.Join(t.TempDir(), "learned.toml"), func(_ string, f *rules.File) error { written = f; return nil }, func(string) {})
+	if err != nil {
+		t.Fatal(err)
+	}
+	d := &daemon{log: func(string) {}, sink: l.observe}
+	d.st.publish(fakeSnap(t))
+	e := sample()
+	e.Program, e.Rule, e.Verdict = 0, 0, 0
+	noKernelPath(&e)
+	exePaths.Put(exeKeyOf(&e), "/tmp/curl-copy")
+	d.onRecord(rawOf(e, 0))
+	e.ExeIno = 4242 // another executable nobody saw a path for
+	d.onRecord(rawOf(e, 0))
+	if err := l.flush(); err != nil {
+		t.Fatal(err)
+	}
+	if written == nil || len(written.Programs) != 2 {
+		t.Fatalf("two programs learned, got %+v", written)
+	}
+	// the file sorts by path: the program without one comes first
+	learnedProgram(t, written.Programs[0], "unknown-4242-8388609", "", "exe ino=4242 dev=8388609")
+	learnedProgram(t, written.Programs[1], "curl-copy", "/tmp/curl-copy", "")
+}
+
+// learnedProgram fails unless the file's program is named as given, with its paths and its note.
+func learnedProgram(t *testing.T, p rules.Program, name, paths, note string) {
+	t.Helper()
+	equal(t, "program name", p.Name, name)
+	equal(t, "program paths", strings.Join(p.Paths, ","), paths)
+	equal(t, "program note", p.Note, note)
+}

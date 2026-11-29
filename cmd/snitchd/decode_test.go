@@ -130,6 +130,7 @@ func TestDescribeUnknownProgramUsesTheKernelPath(t *testing.T) {
 }
 
 func TestDescribeFallsBackToProcWhenThePathIsEmpty(t *testing.T) {
+	freshPaths(t) // the read below is remembered by identity: keep it from the other tests
 	e := sample()
 	e.Program, e.Rule = 0, 3
 	e.Path = [256]int8{}
@@ -137,6 +138,7 @@ func TestDescribeFallsBackToProcWhenThePathIsEmpty(t *testing.T) {
 	if !strings.Contains(got, "program /proc/exe/of/4242 (unknown)") || strings.Contains(got, "rule #") {
 		t.Fatalf("got %q", got)
 	}
+	e.ExeIno++ // another executable, whose path nobody saw (2.4: a remembered one would be named)
 	gone := describe(&e, nil, func(uint32) string { return "" }, "")
 	if !strings.Contains(gone, "program unknown") {
 		t.Fatalf("a vanished process without a path is plain unknown: %q", gone)

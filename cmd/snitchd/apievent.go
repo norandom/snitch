@@ -20,19 +20,17 @@ var verdictWire = [...]string{"allow-monitor", "allow-rule", "deny-rule", "deny-
 	"allow-local", "allow-stale", "allow-kill"}
 
 // toEvent is the pump's conversion (Req 2.1, 2.6). The program is its configured name or
-// "unknown"; the path is what the kernel wrote (unknown programs, or with the flag), else one
-// /proc lookup through exe, else "". A rule reference needs a rule the snapshot knows: an id
-// from a rule set a reload just replaced is no reference.
+// "unknown" (a program outside the rules file, for older clients); the path is the event's as
+// exePath resolves it (what the kernel wrote, else /proc, else what the cache remembers for the
+// executable), else "". A rule reference needs a rule the snapshot knows: an id from a rule set
+// a reload just replaced is no reference.
 func toEvent(e *snitchbpf.SnitchEvent, snap *snapshot, exe func(uint32) string, now time.Time, nameOf func(netip.Addr, uint32) string) api.Event {
 	contract.Require(e != nil && exe != nil, "toEvent needs the event and the exe fallback")
 	contract.Require(!now.IsZero(), "an event carries its time")
-	name, known := programOf(e, snap, exe)
+	path := exePath(e, exe)
+	name, known := programOf(e, snap, path)
 	if !known {
 		name = "unknown"
-	}
-	path := pathOf(e)
-	if path == "" {
-		path = exe(e.Pid)
 	}
 	ev := api.Event{Type: "event", Time: now, Program: name, Path: path, Pid: e.Pid, Ppid: e.Ppid, Comm: commOf(e),
 		Addr: addrOf(e).String(), Port: e.Dport, Protocol: protoWire(e.Proto), Verdict: verdictWireOf(e.Verdict),

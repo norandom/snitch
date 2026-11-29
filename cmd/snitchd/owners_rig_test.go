@@ -31,6 +31,7 @@ type ownersRig struct {
 	socks      sockTable
 	sockErr    error
 	exe        map[uint32]string // /proc/<pid>/exe
+	cache      *pathCache        // the paths remembered by executable identity
 	logs       []string
 	rows       []api.Entry // every row the table reported since the rig was built
 	walks      int
@@ -49,7 +50,7 @@ func ownersSnap() *snapshot {
 
 func newOwnersRig(t *testing.T) *ownersRig {
 	t.Helper()
-	r := &ownersRig{t: t, clock: t0, snap: ownersSnap(), socks: newSockTable(), exe: map[uint32]string{}}
+	r := &ownersRig{t: t, clock: t0, snap: ownersSnap(), socks: newSockTable(), exe: map[uint32]string{}, cache: newPathCache(16)}
 	r.table = api.NewTable(func() time.Time { return r.clock })
 	r.build()
 	return r
@@ -77,6 +78,7 @@ func (r *ownersRig) build() {
 		sockets: func() (sockTable, error) { r.dumps++; return r.socks, r.sockErr },
 		snap:    func() *snapshot { return r.snap },
 		exe:     func(pid uint32) string { return r.exe[pid] },
+		paths:   r.cache,
 		now:     func() time.Time { return r.clock },
 		log:     func(m string) { r.logs = append(r.logs, m) },
 	}, t0)

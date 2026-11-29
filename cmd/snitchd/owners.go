@@ -55,6 +55,7 @@ type ownerDeps struct {
 	sockets func() (sockTable, error)
 	snap    func() *snapshot
 	exe     func(pid uint32) string
+	paths   *pathCache // paths remembered by executable identity; nil = none
 	now     func() time.Time
 	log     func(string)
 }
@@ -217,23 +218,29 @@ func (o *ownerLookup) bindOne(rec snitchbpf.OwnersOwner, socks sockTable, paths 
 // outside the rules file as "unknown" by its executable path, never an empty program name. ok
 // is false for a record that cannot name one, and its cookie stays parked: the record was read
 // without a reference and can be stale for a task that execs or exits mid-walk (task 2.1), so a
-// socket without a cookie, a zero identity (a kernel thread) and a pid whose executable cannot
-// be read (gone) bind nothing and age to unresolved through the pass.
+// socket without a cookie and a zero identity (a kernel thread) bind nothing. A pid whose
+// executable /proc still gives binds, and the path is remembered for the identity; a pid that
+// is gone is named by the path remembered for it (an earlier event or lookup saw the
+// executable) and binds nothing when there is none: both age to unresolved through the pass.
 func (o *ownerLookup) name(rec snitchbpf.OwnersOwner, paths map[uint32]string) (program, path string, ok bool) {
 	if rec.Cookie == 0 || rec.Pid == 0 || (rec.ExeIno == 0 && rec.ExeDev == 0) {
 		return "", "", false
 	}
+	exe := rules.ExeKey{Ino: rec.ExeIno, Dev: rec.ExeDev}
 	path, seen := paths[rec.Pid]
 	if !seen {
 		path = o.exe(rec.Pid)
 		paths[rec.Pid] = path
+		o.paths.Put(exe, path)
+	}
+	if path == "" {
+		path = o.paths.Get(exe)
 	}
 	if path == "" {
 		return "", "", false
 	}
 	if snap := o.snap(); snap != nil {
-		key := rules.ExeKey{Ino: rec.ExeIno, Dev: rec.ExeDev}
-		if n, mapped := snap.res.Names[snap.res.Programs[key]]; mapped {
+		if n, mapped := snap.res.Names[snap.res.Programs[exe]]; mapped {
 			return n, path, true
 		}
 	}
@@ -264,7 +271,7 @@ func (o *ownerLookup) line() string {
 // loader it is given (the daemon's is loadOwners).
 func (d *daemon) attachOwners(table *api.Table, since time.Time, load func() (ownersIterator, error)) *ownerLookup {
 	return newOwnerLookup(ownerDeps{parked: table.Parked, bind: table.BindOwner, pass: table.LookupPass,
-		load: load, sockets: hostSocketTable, snap: d.st.current, exe: exeOf, now: time.Now, log: d.log}, since)
+		load: load, sockets: hostSocketTable, snap: d.st.current, exe: exeOf, paths: exePaths, now: time.Now, log: d.log}, since)
 }
 
 // ownersLine is the status writer's owners fact: "" when the daemon has no owner lookups

@@ -41,7 +41,10 @@ func newLearner(path string, write func(string, *rules.File) error, log func(str
 	return &learner{path: path, set: rules.NewLearned(seed), write: write, log: log}, nil
 }
 
-// observe is the pump's sink.
+// observe is the pump's sink. The file names a program the rules file does not name by its
+// executable path (the observation's Path: what the pump resolved from the kernel, /proc or the
+// path cache, the same naming as the event); only an observation without any path keeps the
+// executable's kernel identity, in the program's note.
 func (l *learner) observe(o rules.Observation) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
