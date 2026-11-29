@@ -175,7 +175,7 @@ Rules for this spec:
     golden
   - _Boundary: internal/api/table.go, internal/api/bytes.go, internal/api/types.go, internal/api/views.go, internal/api/facts.go, internal/ask/question.go (the constant), their tests, examples/api.md, docs/frontends.md (origin and comm lines)_
   - _Requirements: 5.3_
-- [ ] 2.3 The daemon resolves owners
+- [x] 2.3 The daemon resolves owners
   - While cookies are parked, at most every 10 seconds, the daemon runs the iterator, names
     each owner from the loaded programs or its path, and binds; a cookie two lookups did not
     find is counted in the daemon, and that count is served under the name `owner_miss` in
@@ -598,7 +598,7 @@ Rules for this spec:
     `vpn-double-count`, `geoip-charts`) to this spec; the named constant of 4.2 (the first
     release that accepts a time-to-live) is checked against the version this spec ships as
   - Done when: that test is green and the roadmap has no open item this spec delivered
-  - _Boundary: internal/api/doc_test.go, examples/api.md, docs/frontends.md, .kiro/steering/*.md, CLAUDE.md, .dagger (comments only: "eight-check lint contract" in five places, seven checks exist)_
+  - _Boundary: internal/api/doc_test.go, examples/api.md, docs/frontends.md, .kiro/steering/*.md, CLAUDE.md, .dagger (comments only: "eight-check lint contract" in five places, seven checks exist), cmd/snitchd (a TestMain that makes the iterator loader a failing stub for the whole package, so no test can load a kernel object)_
   - _Requirements: 11.8, 12.5_
 - [ ] 7.2 The whole tree is clean
   - Done when: `gofmt -l .` prints nothing and `go vet ./...`, `go test -race ./...`,
@@ -727,3 +727,15 @@ Rules for this spec:
   a client written before the fact shows one of the two. `BindOwner` refuses an empty program
   and `unknown` without a path. Until 2.3 calls `LookupPass`, nothing books a never-bound
   cookie: 2.3 must run the pass whenever cookies are parked (its Done-when says so).
+- 2.3: closed after two review rounds (round 1: the netlink reply layout was pinned only by a
+  cross-check against `ss`, which CI's image lacks, and the new decoders had no fuzz targets)
+  and with the pipeline's lint set green on 6fa0b6a. Design on record: `inbound` versus
+  `earlier` is an exact join on the socket cookie through the kernel's socket diagnostics
+  (design.md "Allowed Dependencies" amended: a socket's cookie is not its inode, and a join by
+  pid is ambiguous); the request asks only listening and established sockets; the rate limit
+  is "one run per 9.9 s" on the clock's monotonic reading (the ticker is the real bound; the
+  slack keeps a steady clock from dropping ticks); the loader of the iterator is a
+  package-level seam. For 7.2: a `TestMain` that installs a failing loader stub for the whole
+  package would make "no test loads a kernel object" structural; today each test that
+  reaches the job list swaps the stub itself. The iterator itself is still unloaded: the
+  operator's root check (2.7) is its first load.
