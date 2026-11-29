@@ -261,7 +261,7 @@ Rules for this spec:
     overview's existing detail pane for the selected row, rendered in a new file with a
     one-line hook in the overview; the tray puts it in the notification body
   - Done when: goldens for a three-level and a cut trace are green in both packages
-  - _Boundary: internal/ask/trace.go, internal/tui/trace.go, internal/tui/overview.go (one call), internal/tray/questions.go, internal/sni/notify.go, goldens_
+  - _Boundary: internal/ask/trace.go, internal/tui/trace.go, internal/tui/overview.go (one call), internal/tray/questions.go, internal/sni/notify.go, their tests, docs/tui.md and docs/tray.md (the trace line in the detail pane and in the notification), goldens_
   - _Requirements: 6.4_
 - [ ] 3.4 The root check on the dev VM, run by the operator
   - The root check's step of 2.7 gains a loop of short-lived clients; it asserts over
