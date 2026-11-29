@@ -4,6 +4,8 @@
 // everywhere except client.Send's refusal); no package opens a listener, dials anything
 // except the daemon's unix socket, or names protocol literals; the seven new packages
 // name no mkfifo/Mkfifo or XDG_RUNTIME_DIR. Helpers clienttest, snitest, fakedaemon stay outside.
+// The `api` verb's own pins (a pass-through: no request type named, no JSON built; its
+// root-peer refusal worded as verbs') are in apiverb_test.go: this file sits at the line cap.
 package main
 
 import (

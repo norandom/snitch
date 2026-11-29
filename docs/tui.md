@@ -5,7 +5,7 @@
 ## Verbs and Flags
 
 ```
-usage: snitch [egress | status | default | tray] | snitch -version
+usage: snitch [egress | status | default | tray | api] | snitch -version
 ```
 
 | Invocation | Behaviour |
@@ -15,11 +15,12 @@ usage: snitch [egress | status | default | tray] | snitch -version
 | `snitch status [-api PATH]` | Queries the daemon once (800 ms timeout), ignores `config.toml`, prints one Waybar JSON line to `stdout`, and exits `0`. |
 | `snitch default deny\|allow [--keep] [-api PATH]` | Starts an enforce trial (`deny`, duration from `trial` in `config.toml`), keeps enforce across deadlines and reboots (`deny --keep`), or returns to monitor mode and clears any trial/kept state (`allow`). Uses a 5 s per-RPC timeout; if the daemon asks a `[y/N]` question, requires a terminal, flushes typeahead, waits 0.6 s, and continues only on `y`. |
 | `snitch tray [-api PATH] [-ask all\|enforce] [-operator-file PATH]` | Starts the StatusNotifierItem desktop tray client (defaults: `-ask all`, `-operator-file /etc/snitch/operator`). |
+| `snitch api [-api PATH] [-follow] [LINE...]` | Sends each `LINE` to the daemon verbatim and in order (one JSON request per line; with no `LINE`, the non-blank lines of `stdin`, one request each) and prints every line the daemon sends, verbatim, one per line, as it arrives. Exits `0` once every request has its `reply` or `error` (an `error` is printed like any other line: the daemon, not this verb, decides); with `-follow` stays connected after that and keeps printing pushed lines until `SIGINT`/`SIGTERM` (exit `0`). Exits `1` when the daemon is unreachable, does not answer within 5 s, or closes the connection first, when the verb is interrupted before every request has its answer, or when the socket is not owned by `uid 0` (refused before anything is written). The daemon authorises every line as the calling user. |
 | `snitch -version` / `snitch --version` | Prints the build version (`dev` for an unlinked build) and exits `0`. |
 
 Common flags:
 
-- `-api PATH` / `--api PATH` (also `-api=PATH` / `--api=PATH` for overview, `egress`, `status`, `default`): daemon Unix socket path (default `/run/snitch/api.sock`).
+- `-api PATH` / `--api PATH` (also `-api=PATH` / `--api=PATH` for overview, `egress`, `status`, `default`, `api`): daemon Unix socket path (default `/run/snitch/api.sock`).
 - `--since WINDOW` / `-since WINDOW` (overview and `egress`): starting time window; must be one of `15m`, `30m`, `1h`, `24h`, `7d`.
 
 ## Keys

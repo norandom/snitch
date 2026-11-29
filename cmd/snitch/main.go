@@ -1,5 +1,5 @@
 // snitch: the user side of snitchd. No argument opens the overview; `egress`, `status`,
-// `default` and `tray` are its verbs; `-version` prints the build.
+// `default`, `tray` and `api` are its verbs; `-version` prints the build.
 //
 // Fail-safe note: this binary runs as the ordinary user, never as root, and decides nothing.
 // It only talks to the daemon's API; it imports none of the BPF, rules, trial or dns
@@ -25,7 +25,7 @@ const (
 	exitViolation = 70 // a programming error ended the tray; the daemon and the kernel go on as before
 )
 
-const usage = "usage: snitch [egress | status | default | tray] | snitch -version"
+const usage = "usage: snitch [egress | status | default | tray | api] | snitch -version"
 
 func main() { os.Exit(runMain(os.Args[1:], os.Stdout, os.Stderr)) }
 
@@ -55,7 +55,7 @@ func runMain(args []string, stdout, stderr io.Writer) (code int) {
 }
 
 // dispatch reads the first word: no argument opens the overview; `-version` (or `--version`)
-// alone prints the build; `egress`, `status`, `default`, and `tray` select their verbs.
+// alone prints the build; `egress`, `status`, `default`, `api` and `tray` select their verbs.
 // Everything else is a usage error.
 func dispatch(args []string, stdout, stderr io.Writer) int {
 	if len(args) == 0 || isOverviewFlag(args[0]) {
@@ -77,6 +77,8 @@ func dispatch(args []string, stdout, stderr io.Writer) int {
 		return runDefault(args[1:], os.Stdin, stdout, stderr)
 	case "tray":
 		return runTray(args[1:], stderr)
+	case "api":
+		return runAPI(args[1:], os.Stdin, stdout, stderr)
 	}
 	_, _ = fmt.Fprintf(stderr, "snitch: unknown command %q\n%s\n", args[0], usage)
 	return exitUsage

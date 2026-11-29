@@ -107,14 +107,14 @@ Rules for this spec:
     which the publish job's list names beside them)
   - _Boundary: .github/workflows/release.yml, .dagger/smoke.go (DebRelease)_
   - _Requirements: 11.1_
-- [ ] 1.6 (P) The pass-through verb
+- [x] 1.6 (P) The pass-through verb
   - `snitch api` sends the request lines given as arguments (or on standard input) to the
     daemon and prints every reply line; with a follow flag it stays connected and prints
     pushed lines until interrupted; it refuses a socket not owned by root, like the other
     one-shot verbs; exit 1 when the daemon is down; layer pins updated
   - Done when: against the stand-in daemon a status request prints one reply line and a
     subscribe with the follow flag prints an event the stand-in emits
-  - _Boundary: cmd/snitch/apiverb.go, cmd/snitch/apiverb_test.go, cmd/snitch/main.go, cmd/snitch/pins_test.go, docs/tui.md (verb line)_
+  - _Boundary: cmd/snitch/apiverb.go, cmd/snitch/apiverb_test.go, cmd/snitch/main.go, cmd/snitch/main_test.go (its verb list), cmd/snitch/pins_test.go, docs/tui.md (verb line)_
   - _Requirements: 12.2_
 - [ ] 1.7 The front-end guide and its runnable example
   - `docs/frontends.md`: connect, read the state, subscribe, which events are questions (the
@@ -672,3 +672,10 @@ Rules for this spec:
   and the KDE package with their sidecars, the four names the publish list derives for the
   tag. That lane was also the first real run of the hardened fetch of the 1.2.0 deb (the
   follow-up of 1.4): it downloaded once per distribution without a retry.
+- 1.6: closed after two review rounds (round 1: the verb predicted a bad line's answer id
+  itself and missed the daemon's `bad json` answer with id 0 for a line that carries an id;
+  now it asks the daemon's own decoder, `api.Parse`, read-only). `cmd/snitch/apiverb.go` is
+  exactly at the 300-line cap and `apiverb_test.go` one line under it: the verb's further
+  tests live in `apiverb_end_test.go` (in the boundary by the controller's ruling), and
+  anything new for this verb goes into a new file. A signal exits 1 in the request phase and
+  0 in the follow phase; the signal notifier is an injected dependency of the verb.

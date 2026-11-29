@@ -80,7 +80,7 @@ func TestUsageNamesAllVerbs(t *testing.T) {
 	if code != exitUsage || out != "" {
 		t.Fatalf("want exit 2 and no stdout, got %d, %q", code, out)
 	}
-	for _, want := range []string{"usage: snitch", "egress", "status", "default", "tray", "-version"} {
+	for _, want := range []string{"usage: snitch", "egress", "status", "default", "tray", "api", "-version"} {
 		if !strings.Contains(errOut, want) {
 			t.Fatalf("usage output %q missing %q", errOut, want)
 		}
