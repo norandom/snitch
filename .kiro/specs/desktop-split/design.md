@@ -515,13 +515,19 @@ func Oldest(entries []api.Entry, r table.Rules, scope ask.Scope) (ask.Question, 
 
 ### Data Contracts & Integration
 ```json
-{"type":"event","program":"unknown","path":"/usr/bin/curl","addr":"203.0.113.7","port":443,
- "country":"DE","asn":64500,"asOrg":"Example Net","verdict":"deny-default",
- "trace":[{"pid":4121,"path":"/usr/bin/curl"},{"pid":4100,"program":"npm","path":"/usr/bin/node"},
-          {"pid":3990,"path":"/usr/bin/bash"}]}
+{"type":"event","program":"unknown","path":"/usr/bin/curl","pid":4121,"comm":"curl",
+ "addr":"203.0.113.7","port":443,"country":"DE","asn":64500,"asOrg":"Example Net",
+ "verdict":"deny-default",
+ "trace":[{"pid":4100,"program":"npm","path":"/usr/bin/node"},{"pid":3990,"path":"/usr/bin/bash"}]}
 {"type":"rule.add","id":7,"program":"/usr/bin/curl","to":"203.0.113.7","verdict":"deny","ttl":"15m"}
 {"type":"series","id":8,"window":"1h","program":"npm"}
 ```
+Amended 2026-11-29 (review of task 3.2): the trace lists the ANCESTORS of the connecting
+process only, nearest first from its parent upward, as the walk rule above it says; this
+example first showed the connecting `curl` as its first step. A step is named from the loaded
+programs by the executable identity the kernel read for it, else by the path remembered for
+that identity (the cache of the path task), else by `/proc` while it lives; the identity is
+the key, never the pid alone.
 `conf` keys now read: `terminal` (argument vector), `temporary` (default `15m`), `snooze`
 (default `10m`), `charset` (`auto` | `ascii`). `/etc/snitch/tunnels`: lines `name` or
 `/abs/path`, optional ` tcp`.
