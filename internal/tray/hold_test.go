@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/norandom/snitch/internal/api"
 	"github.com/norandom/snitch/internal/client"
 )
 
@@ -37,6 +38,9 @@ func TestHoldUntilReload(t *testing.T) {
 	s.do(client.Answered{Token: tok, Text: "rule added: allow firefox to 1.1.1.1"})
 	if len(s.posts) != 1 || s.posts[0].Note.Actions != nil {
 		t.Fatalf("reply: want the outcome notice alone, got %+v", s.posts)
+	}
+	if s.do(to("4.4.4.4")).quiet("event after the reply"); len(s.posts) != 0 {
+		t.Fatalf("event after the reply, before the reload: asked %+v", s.posts)
 	}
 	s.at = s.at.Add(4 * time.Second)
 	if s.do(Tick{}).quiet("tick at 4 s"); len(s.posts) != 0 {
@@ -107,4 +111,13 @@ func TestNoHoldWithoutSend(t *testing.T) {
 	r.shown(to("1.1.1.1"), 5)
 	r.do(Pressed{NoteID: 5, Action: "allow"}).quiet("reader's press")
 	has(t, r.do(Closed{NoteID: 5}).do(to("2.2.2.2")).question().Body, "2.2.2.2")
+}
+
+// A state line that only changes the mode keeps the hold: its notice is posted, no question.
+func TestHoldKeptOnModeChange(t *testing.T) {
+	s, _ := answeredHeld(t)
+	s.do(client.StateLine{State: api.State{Type: "state", Mode: "enforce", Trial: deadline, Reason: "trial"}})
+	if len(s.posts) != 1 || s.posts[0].Note.Actions != nil {
+		t.Fatalf("mode change while held: want the trial notice alone, got %+v", s.posts)
+	}
 }
