@@ -24,8 +24,15 @@
 #    listed within 5 s; then curl to DENY fails with EPERM (a deny-rule verdict is enforced by
 #    the kernel in every mode, bpf/snitch.bpf.c: no mode gate on V_DENY_RULE) and the event says
 #    deny-rule; rule.remove restores: curl connects again and the event says allow-monitor. The
-#    trap removes the rule when the script dies in between, with the key the add reply named
-#    (ad hoc programs can be curl-2 on a name collision).
+#    trap removes the rule when the script dies in between (INT, TERM, HUP, PIPE or an error),
+#    with the key the add reply named (ad hoc programs can be curl-2 on a name collision). The
+#    one exception is a SIGKILL: the rule (note "api-check": the deny rule for curl to DENY,
+#    9.9.9.9 unless -x names another, or part C's allow rule for curl to example.org tcp 443)
+#    then stays in the operator's overlay
+#    /etc/snitch/rules.d/local.toml; remove it as the operator with
+#    `snitch api '{"type":"rule.remove","id":1,"program":"curl","to":"<DENY>/32"}'` (the program
+#    and destination `snitch api '{"type":"rules","id":1}'` lists with that note), or delete its
+#    block from the file (the daemon reloads it within 5 s).
 # C  as the operator: tap on, name-rule event, literal-address event (an address never resolved
 #    on this host) without a name, remove the rule and check that the compiled count drops
 #    within 30 s.

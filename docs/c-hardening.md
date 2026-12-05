@@ -360,9 +360,9 @@ API, and then `scripts/tunnel-check.sh run` (desktop-split increment 5): a synth
 198.51.100.0/24 and, where tailscaled holds `tailscale0`, Tailscale's, all in the same monitor
 mode. It never
 enters enforce mode (Req 9.3); if `snitchd.service` is active it is stopped for the run (the
-programs detach, everything is allowed) and started again, and the kill switch value is
-restored on exit, also after an interrupt, a TERM, a HUP or a PIPE (see rugged.md for the one
-case nothing covers, a SIGKILL of the script). On a workstation without an active BPF LSM it runs the DNS tests and the tunnel root test only.
+programs detach, everything is allowed) and started again, also after an interrupt, a TERM, a
+HUP or a PIPE (see rugged.md for the one case nothing covers, a SIGKILL of the script). The kill
+switch is only read, at the start and on the way out, never written. On a workstation without an active BPF LSM it runs the DNS tests and the tunnel root test only.
 `scripts/enforce-test.sh` remains the operator's attended test, run only on request.
 
 ## Findings outside this feature (open)

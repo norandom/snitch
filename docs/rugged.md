@@ -78,7 +78,9 @@ main. The script, and nothing else:
    from a daemon.
 
 It never enters enforce mode. If `snitchd.service` is active it is stopped for the run and
-started again afterwards; the kill switch value found at the start is restored on exit. An
+started again afterwards. The kill switch is never written: the run reads it at the start and
+on the way out and prints both, with a line when it changed during the run, and leaves it as
+it is (only the operator sets or clears it; no daemon the run starts writes it). An
 interrupt, a TERM, a HUP (the terminal or the SSH session gone) or a PIPE (its output piped to
 a reader that went away, as `| tee log` does when the session drops) ends the script after that
 restore, once: further signals during it are ignored, and it needs no write to succeed. The one
@@ -88,7 +90,12 @@ reboot (meanwhile the run's own monitor-mode daemon lives out its duration, and 
 host has no daemon: fail-open, everything allowed). Over a remote session, run it
 inside `tmux` (`tmux new -s root-checks`, then the command, `| tee` included if you want a log):
 a dropped session then leaves the run going to its normal end and its own restore, and
-`tmux attach -t root-checks` shows the output.
+`tmux attach -t root-checks` shows the output. tmux matters for a second reason: output on a
+pipe or terminal that nobody reads (a stalled reader, a session frozen without dropping) makes
+the script wait on its next write with the production service stopped, until the reader goes
+away; the tmux server always reads its panes. One caveat: with logind's `KillUserProcesses=yes`
+(not Debian's default) the tmux server ends with the session; the script's TERM handling then
+still runs its restore.
 On a host without an active BPF LSM it runs only the DNS tests and the tunnel root test. Exit 0 means every step
 that ran passed.
 

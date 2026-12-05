@@ -34,9 +34,12 @@
 #      something it waits for does not come). A failed owners setup fails that step; the monitor
 #      run goes on. Never enforce mode. If snitchd.service is active it is stopped for the runs
 #      (that only detaches the programs: everything is allowed meanwhile) and started again after.
-#      The kill switch value found at the start is restored on exit. INT, TERM, HUP and PIPE (the
+#      The kill switch is never written: its value is read at the start and on the way out and
+#      both are printed, with a line when it changed during the run (left as it is: only the
+#      operator sets or clears it, fail-safe 4). INT, TERM, HUP and PIPE (the
 #      output's reader gone, as `| tee` is when the session drops) end the script after that
-#      restore, which ignores further signals and needs no write to succeed: it runs once, whole.
+#      restore, which ignores further signals, bounds every command it waits on and needs no write
+#      to succeed: it runs once, whole.
 #      Nothing covers a SIGKILL of the script: the service then stays stopped until
 #      `systemctl start snitchd` or, with the unit enabled at boot as the package does, a reboot.
 # exit 0 every step that ran passed, 1 a step failed, 2 usage or not run through sudo
@@ -56,6 +59,7 @@ done
 [ "$(id -u)" -eq 0 ] || { echo "run with sudo"; exit 2; }
 user=${SUDO_USER:-}
 [ -n "$user" ] && [ "$user" != root ] || { echo "run via sudo from your own user"; exit 2; }
+for tool in timeout python3; do command -v "$tool" >/dev/null 2>&1 || { echo "$tool is needed"; exit 2; }; done
 case "$(stat -c %a /tmp)" in
   1777) ;;
   *) echo "/tmp is mode $(stat -c %a /tmp), not 1777; restore it first: sudo chmod 1777 /tmp"; exit 2 ;;
@@ -140,8 +144,33 @@ fi
 
 echo "== 3 bounded monitor runs: previous release under load; this build + API, load, trace, owners, tunnel checks"
 kill_map=/sys/fs/bpf/snitch/kill
-kill_before=""
-[ -e "$kill_map" ] && kill_before=$(bpftool -j map lookup pinned "$kill_map" key 0 0 0 0 2>/dev/null)
+# kill_state: the pinned kill switch as a number ("0", "1"), "absent" (no pin) or "unreadable: why";
+# never a guess. `bpftool -j map lookup` prints the value as its bytes ("0x01" strings; plain
+# numbers are accepted too) and, with BTF, also under "formatted": the formatted number wins,
+# else the bytes are read little-endian; anything else is unreadable. The run never writes the
+# kill switch (fail-safe 4: only the operator sets or clears it), and no daemon it starts does:
+# each loads the pinned map as it is (cilium/ebpf PinByName) and only reads it.
+kill_state() {
+  [ -e "$kill_map" ] || { echo absent; return 0; }
+  command -v bpftool >/dev/null 2>&1 || { echo "unreadable: no bpftool"; return 0; }
+  timeout -k 2 10 bpftool -j map lookup pinned "$kill_map" key 0 0 0 0 2>&1 | python3 -I -c '
+import json, sys
+raw = sys.stdin.read()
+try:
+    obj = json.loads(raw)
+    if isinstance(obj, list) and len(obj) == 1:
+        obj = obj[0]
+    v = (obj.get("formatted") or {}).get("value") if isinstance(obj.get("formatted"), dict) else None
+    if not (isinstance(v, int) and not isinstance(v, bool)):
+        b = [int(x, 16) if isinstance(x, str) else x for x in obj["value"]]
+        assert len(b) == 4 and all(isinstance(x, int) and 0 <= x < 256 for x in b)
+        v = int.from_bytes(bytes(b), "little")
+    print(v)
+except Exception:
+    print("unreadable: " + (" ".join(raw.split())[:120] or "no reply from bpftool"))' 2>/dev/null || echo "unreadable: no reply"
+}
+kill_before=$(kill_state)
+echo "kill switch at the start: $kill_before (this run never writes it)"
 was_active=no
 if systemctl is-active -q snitchd.service; then was_active=yes; fi
 # The owners step (desktop-split 5.4): its state directory belongs to the invoking user, as the
@@ -181,21 +210,40 @@ restore() {
   rst=$?
   trap '' INT TERM HUP PIPE
   # 1. Before any write (a write can fail on a closed pipe or a revoked terminal, or wait on a
-  # stalled one): this run's daemons end, then the host's own state comes back, the kill switch
-  # and the service, with the tools' output captured into the message printed after.
-  rmsg=""
+  # stalled one): this run's daemons end, the kill switch is read (never written) and the
+  # service comes back, each bounded, with the tools' output captured for the lines printed after.
+  rmsg="" loud=""
   [ -n "${dpid:-}" ] && kill "$dpid" 2>/dev/null
   [ -n "$ppid_d" ] && kill "$ppid_d" 2>/dev/null
   ended 50 "${dpid:-}" "$ppid_d"
-  case "$kill_before" in
-    *'"value":["0x01"'*|*'"value":[1,'*) rout=$(bpftool map update pinned "$kill_map" key 0 0 0 0 value 1 0 0 0 2>&1) && rmsg="$rmsg; kill switch back to 1" || rmsg="$rmsg; kill switch back to 1 FAILED: $rout" ;;
-    *) [ -e "$kill_map" ] && { rout=$(bpftool map update pinned "$kill_map" key 0 0 0 0 value 0 0 0 0 2>&1) && rmsg="$rmsg; kill switch back to 0" || rmsg="$rmsg; kill switch back to 0 FAILED: $rout"; } ;;
+  # The kill switch is read, never written: whatever the operator set during the run stays.
+  kill_after=$(kill_state)
+  case "${kill_before:-not read}|$kill_after" in
+    unreadable*|*'|unreadable'*|'not read|'*) kmsg="the kill switch could not be compared: at the start ${kill_before:-not read}, now $kill_after; left as it is" ;;
+    'absent|0') kmsg="kill switch 0: it was not pinned at the start, and this run's daemon pinned it fresh (0); left as it is" ;;
+    *) if [ "$kill_before" = "$kill_after" ]; then kmsg="kill switch $kill_after, as at the start (never written by this run)"
+       else kmsg="the kill switch changed during the run: it was $kill_before, it is $kill_after; left as it is"; fi ;;
   esac
   if [ "$was_active" = yes ]; then
-    rout=$(systemctl start snitchd.service 2>&1) && rmsg="$rmsg; snitchd.service started again" || rmsg="$rmsg; systemctl start snitchd.service FAILED: $rout"
+    # bounded: TERM after 60 s and, since restore's children inherit its ignored TERM, KILL 5 s
+    # later; the output goes to a file, not a pipe, so nothing left holding it can stall restore
+    rf=$(mktemp 2>/dev/null) || rf=/dev/null
+    timeout -k 5 60 systemctl start snitchd.service >"$rf" 2>&1; rrc=$?
+    rout=$(head -c 400 "$rf" 2>/dev/null | tr '\n' ' '); [ "$rf" = /dev/null ] || rm -f "$rf"
+    if [ "$rrc" -eq 0 ]; then
+      rmsg="; snitchd.service started again"
+    elif [ "$rrc" -eq 124 ] || [ "$rrc" -eq 137 ]; then
+      loud="!!!! snitchd.service is NOT confirmed running again: systemctl start did not return within 60 s. Run: sudo systemctl start snitchd; then: systemctl status snitchd"
+    else
+      loud="!!!! snitchd.service was NOT started again (systemctl start exit $rrc: $rout). Run: sudo systemctl start snitchd; then: systemctl status snitchd"
+    fi
   fi
-  # Then the first write: if it fails, every later line goes to /dev/null.
-  echo "== restore (exit $rst): this run's daemons ended$rmsg" 2>/dev/null || exec >/dev/null 2>&1
+  # Then the first write, the loud one if the service did not come back: if it fails, every
+  # later line goes to /dev/null.
+  if [ -n "$loud" ]; then
+    echo "$loud" 2>/dev/null || exec >/dev/null 2>&1
+  fi
+  echo "== restore (exit $rst): this run's daemons ended$rmsg; $kmsg" 2>/dev/null || exec >/dev/null 2>&1
   # 2. tidying up: the steps' own leftovers, the run's files and worktrees
   [ -n "$odir" ] && [ -d "$odir" ] && sudo -u "$user" -H "$owners" stop -d "$odir"
   [ -n "$tdir" ] && [ -d "$tdir" ] && "$tunnel" stop -d "$tdir"
