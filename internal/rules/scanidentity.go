@@ -28,10 +28,18 @@ import (
 // the number of paths, where FS.Identity reads it up to the row, or to its end when there is
 // none, for every path.
 //
-// The rows are not read again, so a mount unmounted during the pass, whose id the kernel then
-// gives to a new mount, answers with the old mount's device: FS.Identity has the same window
-// between its statx and its read, only shorter; done ends it, and the next pass makes a new
-// function. A mount id with no row, or with a malformed one, falls back to the stat device as
+// The rows are not read again during the pass, and a row can be read before the statx of the
+// call that uses it. So a mount of the daemon's namespace unmounted during the pass, whose id the
+// kernel then gives to a new mount (ids are global and the lowest free one is taken first, so the
+// new mount can be in any namespace: a user who unmounts their own stick through udisks can take
+// the freed id with a FUSE mount in a user namespace), answers with the old mount's device. The
+// key is then the new file's inode on the unmounted mount's device, and matches a listed file
+// only if that file lives on that device. FS.Identity has no such window for a file whose mount
+// stays pinned from its statx to its read (an open descriptor, the executable of a process while
+// it runs): it reads the table after its statx, and a pinned mount's id is not given to another.
+// The window lasts until done; the next pass makes a new function. The daemon uses this identity
+// for the tunnel classification only, which informs counting and no verdict: the worst case is a
+// wrong carrier, or a wrong count, in what the clients show. A mount id with no row, or with a malformed one, falls back to the stat device as
 // FS.Identity does, under the same once-per-process warning. Once the table cannot be opened or
 // read, and after done, every call is an error, where FS.Identity falls back.
 func ScanIdentity(warn func(string), open func() (io.ReadCloser, error)) (identity func(string) (ExeKey, error), done func()) {

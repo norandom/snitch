@@ -134,6 +134,39 @@ func TestScanIdentityFallsBackAsIdentityDoes(t *testing.T) {
 	}
 }
 
+// Rows are read as devFromMountinfo reads them: a row of fewer than three fields is skipped, and
+// the first row of a mount id counts, a malformed one too (which falls back to the stat device),
+// whether the lookup stops at the row or an earlier one (procfs has no row) read the whole table.
+func TestScanIdentityReadsRowsAsIdentityDoes(t *testing.T) {
+	_, mnt, _, err := statx("testdata/valid.toml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	id, stat := strconv.FormatUint(mnt, 10), statDev(t, "testdata/valid.toml")
+	for _, c := range []struct {
+		text string
+		dev  uint32
+	}{
+		{id + " 1\n" + id + " 1 8:1 / / rw - x x rw\n", 8<<20 | 1},                      // a short row first
+		{id + " 1 eight:one / / rw - x x rw\n" + id + " 1 8:1 / / rw - x x rw\n", stat}, // a malformed duplicate first
+	} {
+		tb := &table{text: c.text}
+		withMountinfo(t, tb.open)
+		want, wantErr := identityFunc(func(string) {})("testdata/valid.toml")
+		for _, first := range []string{"", "/proc/self/status"} {
+			identity, done := ScanIdentity(func(string) {}, tb.open)
+			if first != "" {
+				_, _ = identity(first)
+			}
+			got, err := identity("testdata/valid.toml")
+			done()
+			if err != nil || wantErr != nil || got != want || got.Dev != c.dev {
+				t.Errorf("table %q, after %q: %+v %v, FS.Identity says %+v %v, want device %d", c.text, first, got, err, want, wantErr, c.dev)
+			}
+		}
+	}
+}
+
 // A table that cannot be opened or fails before the row, and a pass that has ended, answer an
 // error, also for a mount whose row was read before, and nothing falls back to stat.
 func TestScanIdentityWithoutATableIsAnError(t *testing.T) {

@@ -34,6 +34,9 @@ var watched = []string{"Tunnel", "TunnelVia", "tunnel", "Tunnels"}
 
 // uses maps each function of the daemon (tests aside) that reaches the classification, as
 // file:function, to what it references; an import of the tunnel package counts as file:import.
+// The non-function declarations of a file share the key file:declarations, and functions of one
+// name in one file (methods of two types) share theirs: the counts of one key are added, so a
+// second declaration under a pinned key changes the key's counts instead of replacing them.
 func uses(t *testing.T) map[string]map[string]int {
 	t.Helper()
 	files, err := filepath.Glob("*.go")
@@ -51,16 +54,28 @@ func uses(t *testing.T) map[string]map[string]int {
 		}
 		for _, imp := range f.Imports {
 			if p, _ := strconv.Unquote(imp.Path.Value); p == "github.com/norandom/snitch/internal/tunnel" {
-				out[name+":import"] = map[string]int{"import": 1}
+				addUses(out, name+":import", map[string]int{"import": 1})
 			}
 		}
 		for _, decl := range f.Decls {
 			if seen := selectorsIn(decl); len(seen) > 0 {
-				out[name+":"+declName(decl)] = seen
+				addUses(out, name+":"+declName(decl), seen)
 			}
 		}
 	}
 	return out
+}
+
+// addUses adds the counts seen to those of key k.
+func addUses(out map[string]map[string]int, k string, seen map[string]int) {
+	m := out[k]
+	if m == nil {
+		m = map[string]int{}
+		out[k] = m
+	}
+	for s, n := range seen {
+		m[s] += n
+	}
 }
 
 func selectorsIn(n ast.Node) map[string]int {
