@@ -93,11 +93,13 @@ determine. `trace` and `traceCut` are the process trace of the row's most recent
 carries one, as an event's ([below](#subscribe)). `tunnel` and `tunnelVia` are the tunnel class
 of the row's most recent event, an ordinary one included, so a row's class can change and its
 bytes go with it. `exe` is the identity of the row's executable, as the kernel reported it, on
-the rows of programs outside the rules file: a row holds one executable's events and bytes, so
-two executables that report the same path to the same destination (a package upgrade's old and
-new file, two containers, a process that put its own binary at another program's path) are two
-rows with the same program, path and destination and two values of `exe`. Key rows by program,
-path, destination, `origin` and `exe`; compare `exe` as an opaque string. A socket's bytes go to
+the rows of programs outside the rules file: a row holds one identity's events and bytes, so two
+executables that report the same path to the same destination (a package upgrade's old and new
+file, two containers, a process that put its own binary at another program's path) are two rows
+with the same program, path and destination and two values of `exe`, unless their files share
+an identity ([the reference, `event`](../examples/api.md#event), names the cases). Key rows by
+program, path, destination, `origin` and `exe`; compare `exe` as an opaque string, and tell two
+such rows apart by it: nothing in their order says which file is which. A socket's bytes go to
 the row of its latest event, so one socket's transport and ordinary bytes can land on each
 other's rows ([the limits](daemon.md#limits)). A daemon older than a fact does not send it, and
 a row that needs none sends none.

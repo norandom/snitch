@@ -247,18 +247,33 @@ Labels that can mislead:
   bytes can land on the STUN or LAN row and the reverse; with several peers on one socket, the
   bytes of all of them go to whichever peer's row had the latest event.
 - A row of a program the rules file does not name is keyed by the executable's identity as the
-  kernel reported it (`exe` on the wire) besides its path and destination. A user who mounts
-  their own binary over an unnamed carrier's path in a private mount namespace, so that the
-  kernel reports the carrier's path, gets rows of their own beside the carrier's: their events
-  change neither its class nor its counts, and their bytes count on their own rows, under the
-  class of their own events. The terminal UI lists both rows under the carrier's path, numbered.
-  What stays shared: processes of one executable file that report one path share its rows (a
-  user running the carrier's own file, which the list file's limits below name for listed
-  programs); a configured program's rows are keyed by its name and path, so the executables the
-  rules file joins under one name share them. The tray's questions about such a user's events,
-  the learned rules and the rules written from their rows name the path, and the daemon resolves
-  a rule's path in its own mount namespace: such a rule applies to the file at that path there
-  (the carrier's), not to the user's binary.
+  kernel reported it (`exe` on the wire: the device of its filesystem and its inode number)
+  besides its path and destination. A user who mounts their own binary over an unnamed carrier's
+  path in a private mount namespace, so that the kernel reports the carrier's path, gets rows of
+  their own beside the carrier's as long as their file's identity is not the carrier's: their
+  events change neither its class nor its counts, and their bytes count on their own rows, under
+  the class of their own events. The terminal UI lists both rows under the carrier's path,
+  numbered; the number only tells them apart, and the detail pane shows each one's `exe` where
+  it fits. Rows are still shared in at least these cases:
+  - Processes of one executable file that report one path share its rows: a user running the
+    carrier's own file, which the list file's limits below name for listed programs.
+  - A configured program's rows are keyed by its name and path, so the executables the rules
+    file joins under one name share them.
+  - Two files with one identity share their rows. The identity is the one the daemon already
+    matches the rules file's executables by. It differs for two files of one ordinary filesystem
+    that exist at the same time, and for files on two filesystems of different devices; it is
+    the same for two files in these cases. The subvolumes of one btrfs filesystem share its
+    device and each numbers its inodes anew, so a user who can create a subvolume (btrfs lets a
+    user do so in a directory they can write to), or who writes to another subvolume of the same
+    filesystem whose inode numbers have not yet passed the carrier's (`@home` beside `@`), can
+    create files until one has the carrier's inode number, write their binary into it and run
+    it: their rows are the carrier's again, without any mount. An overlayfs whose layers lie on
+    different filesystems, mounted without `xino`, can show one identity for two of its files. A
+    deleted file's inode number is given to a later file.
+
+  The tray's questions about such a user's events, the learned rules and the rules written from
+  their rows name the path, and the daemon resolves a rule's path in its own mount namespace:
+  such a rule applies to the file at that path there (the carrier's), not to the user's binary.
 - Tun holders are recognised by process id. A holder that exits stays a carrier for its id until
   the next scan, or for up to 60 s while scans are cut short; a process of the same executable
   that is given that id meanwhile is labelled transport.

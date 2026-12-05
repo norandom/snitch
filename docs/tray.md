@@ -83,7 +83,14 @@ anything that connected before the tray started; `-ask enforce` leaves only the 
 in. One question is open at a time, up to 32 wait (the 33rd drops the oldest; the open one
 says how many wait and were dropped), a question nobody answers closes after 60 s, and the
 same program (or path, for an unknown program), destination, port and protocol is not asked
-about again for 10 min. Closing a question or
+about again for 10 min. Because a question about a program outside the rules file is keyed by
+its path, a process that makes its path read like that of another program outside the rules
+file (by mounting its own binary over that program's path in a private mount namespace) raises
+a question that looks like that program's, and once it is answered, closed or left to time out,
+that program's question with the same destination, port and protocol is not asked for those 10
+min; the answer writes a rule for the path, which the daemon resolves to the file at that path
+in its own mount namespace, so a Block then applies to the real program (a deny rule applies in
+monitor mode too). Closing a question or
 clicking its body writes nothing; only Allow and Block do, both as one ordinary overlay
 rule (the overlay `/etc/snitch/rules.d/local.toml`, see the [API](daemon.md#api)) through
 the daemon's `rule.add` — the tray never edits a file itself:

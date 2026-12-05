@@ -454,12 +454,13 @@ the tunnel class (Req 7.1, 7.4), then `exe`. A row that needs none sends none, a
   either kind are booked to whichever of the two rows that socket's most recent event belongs to.
   A row of bytes booked without an event (every row with an `origin`) carries no class.
 * `exe` is the executable of the row, as on its events ([event](#event)); a row with an `origin`
-  carries its owner's, as the kernel's owner lookup reported it. A row holds one executable's
-  events, counts and bytes: two executables outside the rules file that report the same path
-  to the same destination are two rows with two values of `exe` (a package upgrade's old and
-  new file, two containers, or a process that mounted its own binary over another program's path
-  in a private mount namespace). Key rows by `exe` as well as by program, path, destination and
-  `origin`. A configured program's rows carry none, so the executables the rules file joins
+  carries its owner's, as the kernel's owner lookup reported it. A row holds the events, counts
+  and bytes of one identity: two executables outside the rules file that report the same path to
+  the same destination and differ in `exe` are two rows (a package upgrade's old and new file,
+  two containers, or a process that mounted its own binary over another program's path in a
+  private mount namespace), while two files that share an identity (the cases under
+  [event](#event)) share their rows. Key rows by `exe` as well as by program, path, destination
+  and `origin`. A configured program's rows carry none, so the executables the rules file joins
   under one name share their rows, and so do the `unknown` row and an event's row whose
   executable the kernel could not determine. A client written before this fact keeps one row
   per program and destination, so of two such rows it shows the last it received, not both.
@@ -713,14 +714,20 @@ class follows the route an unmarked socket would get, so it can be wrong for a s
 a device; what is and is not visible, and why, is in
 [`docs/daemon.md`](../docs/daemon.md#tunnels).
 
-`exe` closes an event: the identity of the executable as the kernel put it on the event, sent
-for a program outside the rules file (`program` is `unknown`) whose executable the kernel
-identified. Compare it as an opaque string, equal for one executable file and different for two;
-it reads as the device of the file's filesystem (`major:minor`, as in the mount table) and the
-file's inode. A process can choose the path it reports (by mounting its own binary over another
-program's path in a private mount namespace) but not this, which names the file it runs. A configured
-program's event carries none: the rules file names it, whichever of its executables ran. No
-rule, verdict or mode reads it (Req 7.7).
+`exe` closes an event: the identity of the executable as the kernel put it on the event, the
+device of its filesystem (`major:minor`, as in the mount table) and its inode number, sent for a
+program outside the rules file (`program` is `unknown`) whose executable the kernel identified.
+Compare it as an opaque string. Two files of one ordinary filesystem that exist at the same time
+have different values; three cases give two files one value. The subvolumes of one btrfs
+filesystem share its device and each numbers its inodes anew, so a user who can create a
+subvolume can create files until one has the inode number of another program's file. An overlayfs
+whose layers lie on different filesystems, mounted without `xino`, can show one value for two of
+its files. A deleted file's inode number is given to a later file. This identity is the one the
+daemon already matches the rules file's executables by, not one the row key adds. A process can
+choose the path it reports (by mounting its own binary over another program's path in a private
+mount namespace); that does not change this value. A configured program's event carries none:
+the rules file names it, whichever of its executables ran. No rule, verdict or mode reads it
+(Req 7.7).
 
 ```json
 {"type": "event", "id": 0, "time": "2026-12-05T10:00:01Z", "program": "unknown", "path": "/usr/sbin/tailscaled", "pid": 812, "ppid": 1, "comm": "tailscaled", "addr": "203.0.113.9", "port": 41641, "protocol": "udp", "verdict": "allow-monitor", "rule": null, "hook": "sendmsg", "cookie": 5121, "tunnel": "transport", "exe": "0:24:1311042"}

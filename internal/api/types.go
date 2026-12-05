@@ -108,8 +108,11 @@ type Event struct {
 	// Exe is the identity of the executable as the kernel put it on the event (its filesystem's
 	// device and its inode), sent for a program outside the rules file; a configured program's
 	// event and an event of a task without an executable carry none. Compare it as an opaque
-	// string: equal for one executable file, different for two. The table keys such a program's
-	// rows by it; no rule or verdict reads it (Req 7.7). It closes the event.
+	// string: two files of one ordinary filesystem that exist at one time differ in it, while
+	// files of two subvolumes of one btrfs, two files of an overlayfs over several filesystems
+	// without xino, and a file and a deleted one whose inode number it got can share it
+	// (examples/api.md, event). The table keys such a program's rows by it; no rule or verdict
+	// reads it (Req 7.7). It closes the event.
 	Exe string `json:"exe,omitempty"`
 }
 
@@ -161,9 +164,9 @@ type Entry struct {
 	Tunnel    string `json:"tunnel,omitempty"`
 	TunnelVia string `json:"tunnelVia,omitempty"`
 	// Exe is the executable identity of the row (Event.Exe; for a row with an origin, the
-	// owner's as the kernel reported it): one row holds one executable's events and bytes, so
-	// two executables that report the same path to the same destination are two rows, told
-	// apart by this. It closes the row.
+	// owner's as the kernel reported it): one row holds one identity's events and bytes, so two
+	// executables of two identities that report the same path to the same destination are two
+	// rows, told apart by this. It closes the row.
 	Exe string `json:"exe,omitempty"`
 }
 
