@@ -56,6 +56,11 @@ case "$(stat -c %a /tmp)" in
   1777) ;;
   *) echo "/tmp is mode $(stat -c %a /tmp), not 1777; restore it first: sudo chmod 1777 /tmp"; exit 2 ;;
 esac
+# An interrupt or a TERM ends the script: its EXIT trap (the worktree's, later restore) runs, and
+# nothing after it. (Until desktop-split's tunnel step, restore was also the INT and TERM trap, and
+# the script went on after it ran.)
+trap 'exit 130' INT
+trap 'exit 143' TERM
 if [ -n "$at" ]; then
   wt=$(sudo -u "$user" mktemp -d /tmp/root-checks.XXXXXX)
   sudo -u "$user" git -C "$repo" worktree add -q --detach "$wt" "$at" || { echo "no such revision: $at"; exit 2; }
@@ -85,7 +90,10 @@ fi
 echo "== 2 DNS root tests"
 if scripts/dns-progtest.sh; then echo "RESULT dns-progtest PASS"; else echo "RESULT dns-progtest FAIL"; rc=1; fi
 tunnel="$repo/scripts/tunnel-check.sh"
-if "$tunnel" gotest; then echo "RESULT tunnel-root-test PASS"; else echo "RESULT tunnel-root-test FAIL"; rc=1; fi
+# tunnel-check prints its own RESULT line (with what it skipped); here only when it could not run
+"$tunnel" gotest; trc=$?
+[ "$trc" -eq 0 ] || rc=1
+[ "$trc" -lt 2 ] || echo "RESULT tunnel-root-test FAIL: exit $trc (refused or not run; the lines above say why)"
 
 if ! grep -qw bpf /sys/kernel/security/lsm; then
   echo "== 3 SKIPPED: bpf is not in the active LSM list here; run this script on the dev VM"
@@ -135,7 +143,7 @@ restore() {
   [ -n "$pwt" ] && [ -d "$pwt" ] && sudo -u "$user" git -C "$repo" worktree remove --force "$pwt"
   [ -n "${wt:-}" ] && sudo -u "$user" git -C "$repo_main" worktree remove --force "$wt"
 }
-trap restore EXIT INT TERM
+trap restore EXIT   # INT and TERM exit (above), so restore runs once, on the way out
 
 # counters <socket>: "<decisions> <event_lost> <version>" from the daemon's status, read as you;
 # -1 for a counter the daemon does not serve. Exit 1 without a reply.
@@ -259,8 +267,11 @@ if [ "$owners_on" = yes ]; then
 fi
 # The tunnel step, monitor mode as everything here: run as root (it holds a tun device), the API
 # read as you; it ends its processes and its interface itself, the trap's `stop` is the backstop.
+# It prints its own RESULT line, which names every part it skipped and why.
 if tdir=$(mktemp -d /tmp/snitch-tunnel.XXXXXX); then
-  if "$tunnel" run -d "$tdir" -s "$sock" -u "$user"; then echo "RESULT tunnel-check PASS"; else echo "RESULT tunnel-check FAIL"; rc=1; fi
+  "$tunnel" run -d "$tdir" -s "$sock" -u "$user"; trc=$?
+  [ "$trc" -eq 0 ] || rc=1
+  [ "$trc" -lt 2 ] || echo "RESULT tunnel-check FAIL: exit $trc (refused or not run; the lines above say why)"
 else
   echo "RESULT tunnel-check FAIL: no state directory"; rc=1
 fi
