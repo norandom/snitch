@@ -68,8 +68,9 @@ esac
 # (a write to output whose reader is gone, `| tee log` after the session dropped) ends the script,
 # and its EXIT trap runs: first early (the worktree, the build), from step 3 on restore. Each
 # starts by ignoring further signals, so a second Ctrl-C cannot cut restore short, and neither
-# depends on a write succeeding: restore puts the service and the kill switch back first, with
-# their output captured, and sends all later output to /dev/null once a write has failed.
+# depends on a write succeeding: restore ends the run's daemons and starts the service again
+# first, then reads the kill switch (it never writes it), with the tools' output captured, and
+# sends all later output to /dev/null once a write has failed.
 # (Until desktop-split's tunnel step restore was the INT and TERM trap itself and the script went
 # on after it ran; HUP and PIPE ended it with no cleanup at all.)
 # hold_signals/release_signals bracket a background start and the assignment of its pid: a signal
@@ -210,20 +211,12 @@ restore() {
   rst=$?
   trap '' INT TERM HUP PIPE
   # 1. Before any write (a write can fail on a closed pipe or a revoked terminal, or wait on a
-  # stalled one): this run's daemons end, the kill switch is read (never written) and the
-  # service comes back, each bounded, with the tools' output captured for the lines printed after.
+  # stalled one): this run's daemons end, the service comes back, then the kill switch is read
+  # (never written), each bounded, with the tools' output captured for the lines printed after.
   rmsg="" loud=""
   [ -n "${dpid:-}" ] && kill "$dpid" 2>/dev/null
   [ -n "$ppid_d" ] && kill "$ppid_d" 2>/dev/null
   ended 50 "${dpid:-}" "$ppid_d"
-  # The kill switch is read, never written: whatever the operator set during the run stays.
-  kill_after=$(kill_state)
-  case "${kill_before:-not read}|$kill_after" in
-    unreadable*|*'|unreadable'*|'not read|'*) kmsg="the kill switch could not be compared: at the start ${kill_before:-not read}, now $kill_after; left as it is" ;;
-    'absent|0') kmsg="kill switch 0: it was not pinned at the start, and this run's daemon pinned it fresh (0); left as it is" ;;
-    *) if [ "$kill_before" = "$kill_after" ]; then kmsg="kill switch $kill_after, as at the start (never written by this run)"
-       else kmsg="the kill switch changed during the run: it was $kill_before, it is $kill_after; left as it is"; fi ;;
-  esac
   if [ "$was_active" = yes ]; then
     # bounded: TERM after 60 s and, since restore's children inherit its ignored TERM, KILL 5 s
     # later; the output goes to a file, not a pipe, so nothing left holding it can stall restore
@@ -238,6 +231,15 @@ restore() {
       loud="!!!! snitchd.service was NOT started again (systemctl start exit $rrc: $rout). Run: sudo systemctl start snitchd; then: systemctl status snitchd"
     fi
   fi
+  # After the service is back: the kill switch is read, never written; whatever the operator
+  # set during the run stays.
+  kill_after=$(kill_state)
+  case "${kill_before:-not read}|$kill_after" in
+    unreadable*|*'|unreadable'*|'not read|'*) kmsg="the kill switch could not be compared: at the start ${kill_before:-not read}, now $kill_after; left as it is" ;;
+    'absent|0') kmsg="kill switch 0: it was not pinned at the start, and a daemon started since pinned it fresh (0); left as it is" ;;
+    *) if [ "$kill_before" = "$kill_after" ]; then kmsg="kill switch $kill_after, as at the start (never written by this run)"
+       else kmsg="the kill switch changed during the run: it was $kill_before, it is $kill_after; left as it is"; fi ;;
+  esac
   # Then the first write, the loud one if the service did not come back: if it fails, every
   # later line goes to /dev/null.
   if [ -n "$loud" ]; then

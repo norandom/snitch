@@ -30,7 +30,9 @@
 #    9.9.9.9 unless -x names another, or part C's allow rule for curl to example.org tcp 443)
 #    then stays in the operator's overlay
 #    /etc/snitch/rules.d/local.toml; remove it as the operator with
-#    `snitch api '{"type":"rule.remove","id":1,"program":"curl","to":"<DENY>/32"}'` (the program
+#    `snitch api '{"type":"rule.remove","id":1,"program":"curl","to":"<DENY>/32"}'` (for part
+#    C's rule the key also carries the protocol and port it was added with:
+#    `"to":"example.org","proto":"tcp","port":443`; the program
 #    and destination `snitch api '{"type":"rules","id":1}'` lists with that note), or delete its
 #    block from the file (the daemon reloads it within 5 s).
 # C  as the operator: tap on, name-rule event, literal-address event (an address never resolved
