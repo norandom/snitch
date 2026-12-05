@@ -127,9 +127,11 @@ test on this VM with `-duration`, and the kill switch reset in a trap.
   `internal/tunnel`, bounded monitor run, api-check, the owners check of
   `scripts/owners-check.sh`: the owners iterator's first load and the two origin rows; the
   tunnel check of `scripts/tunnel-check.sh`: a synthetic tunnel in 198.51.100.0/24 marked
-  transport and inner with verdicts unchanged, the TUI's marks, Tailscale's tunnel when
-  tailscaled holds `tailscale0`; never enforce). `go test ./...` replays both checks' recorded
-  API output (`scripts/selftest_test.go`). See `docs/c-hardening.md`.
+  transport and inner (via `tailscale0` with an exit node) with verdicts unchanged, its flows
+  started only once a process scan holds the device, the TUI's marks, Tailscale's tunnel when
+  tailscaled holds `tailscale0`; never enforce). `go test ./...` replays both checks over
+  hand-written API replies in the daemon's shapes (`scripts/selftest_test.go`). See
+  `docs/c-hardening.md`.
 - `cmd/snitchd/` the daemon. Imports `internal/lsm` (stdlib + `internal/contract` only; probes
   `/sys/kernel/security/lsm`, kernel build config, and GRUB config). Build + try:
   `go build -o /tmp/snitchd ./cmd/snitchd && sudo /tmp/snitchd -mode monitor -duration 10s`.

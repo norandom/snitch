@@ -63,13 +63,18 @@ main. The script, and nothing else:
    with their origin over the API, and then `scripts/tunnel-check.sh run` (desktop-split
    increment 5): the status's `tunnels` section; a synthetic tunnel the step makes and removes
    itself (a tun device and a route for the documentation prefix 198.51.100.0/24 only, so no
-   packet of the session running the script is routed into it), whose holder's UDP is marked
-   transport while its DNS and STUN connects stay unmarked, and whose routed flow from another
-   program is marked inner via the device, every verdict as it was before the device existed;
-   the terminal UI's marks and the egress graph's transport line; Tailscale's tunnel when
-   tailscaled holds `tailscale0` (a skip line without it, not a failure); the device and its
-   route gone afterwards. `go test ./...` replays the owners and tunnel checks over recorded API
-   output (`scripts/selftest_test.go`), without root.
+   packet of the session running the script is routed into it). The step waits until a process
+   scan holds the device (the daemon knows a carrier only after one, every 10 s) and only then
+   starts the flows: the holder's UDP must be marked transport while its DNS and STUN connects
+   stay unmarked, and another program's routed flow inner via the device the kernel routes it
+   through, every verdict as it was before the device existed. With an exit node that device is
+   `tailscale0`, and that check then does not exercise the synthetic device (the output says
+   so). Then the terminal UI's marks and the egress graph's transport line; Tailscale's tunnel
+   when tailscaled holds `tailscale0` (a skip line without it, not a failure); the device and
+   its route gone afterwards. Its `RESULT` line names every part it skipped. `go test ./...`
+   replays the owners and tunnel checks over hand-written API replies in the daemon's shapes
+   (`scripts/*-check-fixtures`, `scripts/selftest_test.go`), without root; none was captured
+   from a daemon.
 
 It never enters enforce mode. If `snitchd.service` is active it is stopped for the run and
 started again afterwards; the kill switch value found at the start is restored on exit.
