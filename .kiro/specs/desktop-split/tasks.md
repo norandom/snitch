@@ -284,7 +284,7 @@ Rules for this spec:
     tray's behaviour with the default snooze is unchanged
   - _Boundary: internal/conf, internal/ask/queue.go, their tests_
   - _Requirements: 4.5_
-- [ ] 4.2 The wire and merge side of temporary rules
+- [x] 4.2 The wire and merge side of temporary rules
   - The rule-addition request accepts a time-to-live between 1 minute and 24 hours and
     rejects others; the rule merge takes a third source, applied after the overlay and named
     `temporary`; the status type gains the write-gate fact, declared and never set, and a
@@ -1314,4 +1314,40 @@ Rules for this spec:
   the reviewer's wording, checked by the package tests and the gate only. The weakness
   itself is NOT fixed. Seen under load, unrelated: `TestHostSocketTableReadsTheHostsTCPSockets`
   failed twice during a reviewer's mutation runs.
+- 4.2 (2026-12-05; ef94e45, cc39d0b; one review round, APPROVED; push the two together).
+  Wire: `api.Request.TTL string` (`ttl`, a duration in whole seconds, 1m to 24h inclusive;
+  `api.ParseTTL`, `api.TTLMin`, `api.TTLMax`; fixed error texts; `null` and `""` refused;
+  refused on every request other than `rule.add`); the bounds equal `internal/conf`'s,
+  pinned by a test (neither package may import the other). `api.TTLSince = "1.4.0"` and
+  `api.AcceptsTTL(version)`: numbers after an optional `v`, a `-` or `+` suffix ignored,
+  `dev` and anything unreadable count as OLDER (so a plain `go build` daemon is never
+  offered temporary answers: host checks need `-ldflags -X main.version=v1.4.0`).
+  `rules.MergeTemporary(base, overlay, temporary *rules.File)`, source name
+  `rules.SourceTemporary = "temporary"`; `merge.go` byte-identical to before; the
+  reviewer's differential (17 fixtures, three kinds of empty source) showed the merged
+  file, errors, `Resolve` and `Encode` identical without temporary rules. `api.Status.
+  WriteGate` (`writeGate`) declared, never set, pinned by a source guard.
+  TWO WAYS A TEMPORARY REQUEST COULD BECOME A PERMANENT RULE, both found in this task:
+  (1) the codec accepted `ttl` while the daemon's write path ignored it: closed by
+  cc39d0b (`apiRuleEdit` refuses a `rule.add` with `ttl`: "ttl: this daemon does not keep
+  temporary rules yet"); 4.3 replaces the refusal with the store. (2) A RELEASED daemon
+  (v1.3.0) IGNORES the unknown field (plain json.Unmarshal); design.md line 426 says old
+  daemons reject unknown fields, which is false (fix in 7.1). The only protection is the
+  client rule in `docs/frontends.md`: send `ttl` only when the daemon's version, read on
+  the same connection that sends the `rule.add`, is at least `TTLSince`.
+  WHAT 4.3 MUST DO (reviewer's list): refuse a second temporary rule on an overlapping
+  key, or replace it and extend its deadline, before writing (two temporary rules with one
+  key make the merge fail, and a failed merge keeps the previous rules on reload); make
+  both writers validate with `MergeTemporary` (the overlay's `writeOverlay` validation
+  uses `Merge` only today); decide where ad-hoc path programs live (one declared in both
+  places breaks the merge); if only the temporary layer fails to merge, fall back to
+  `Merge(base, overlay)` and log: startup must never drop the overlay because of a
+  temporary rule; pass a non-nil temporary source (nil panics by contract); work from the
+  parsed Duration, not the client's raw string (`ParseTTL` accepts every Go duration form
+  with a whole-second value); make `ruleRemove` handle the source `temporary` (today it
+  would answer "edit temporary"); remove cc39d0b's refusal. A narrow temporary rule
+  replaces a whole permanent rule that shares a key, as the overlay does: a temporary
+  tcp/443 allow over a `442-443` deny frees 442 too until expiry: refuse a temporary allow
+  that would shadow a wider deny, or document it. FOR 4.4: show temporary rules as their
+  own class in `table/cover.go`; keep any `WriteGate: true` fixture in `_test.go` files.
 
