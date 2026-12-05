@@ -691,6 +691,11 @@ case "$phase" in
     phase_assert && exit 0
     echo "owners-check: FAIL"; exit 1 ;;
   stop)
+    # the backstop of root-checks.sh's restore: it runs whole whatever happens to its output (a
+    # failed write neither kills it nor, with errexit off, ends it; output to /dev/null after one)
+    trap '' INT TERM HUP PIPE
+    set +e
+    echo "owners-check stop: $dir" 2>/dev/null || exec >/dev/null 2>&1
     stop_all; exit 0 ;;
   selftest)
     [ -n "$fixtures" ] || fixtures=$(cd "$(dirname "$0")" && pwd)/owners-check-fixtures

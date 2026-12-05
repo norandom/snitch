@@ -938,6 +938,7 @@ step_pty_trial() {
 cleanup() {
   [ "$cleaned" -eq 0 ] || return 0
   cleaned=1
+  trap '' INT TERM HUP PIPE   # runs whole: a trial ended and a rule removed even if output is gone
   set +e
   if [ "$is_fake" -eq 0 ]; then
     if [ "$trial_started" -eq 1 ]; then
@@ -960,7 +961,7 @@ on_signal() {
 }
 
 trap cleanup EXIT
-trap on_signal INT TERM
+trap on_signal INT TERM HUP PIPE
 
 printf '== tui-check against %s as %s\n' "$api" "$me"
 must "build snitch binary from tree" step_build

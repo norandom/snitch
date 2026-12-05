@@ -39,7 +39,8 @@
 #                gone.
 #            The last line is `RESULT tunnel-check PASS|FAIL`, with the failed check ids and every
 #            skipped or not asserted part and its reason in brackets; an interrupt (INT, TERM, HUP)
-#            or an abort ends the phase with that line too (FAIL, saying so).
+#            or an abort ends the phase with that line too (FAIL, saying so); so does a PIPE (its
+#            output's reader gone), though that line then reaches nobody.
 #   stop     the backstop root-checks.sh's trap calls: ends what run started (each process by
 #            pid, executable, uid and start time), removes the device only if this run made it
 #            and it is still that device (same name and interface index), removes the state
@@ -987,6 +988,7 @@ ended() {
   [ "$result_done" -eq 0 ] || return 0
   case $2 in
     129) why="ended by SIGHUP (the session went away)" ;; 130) why="interrupted (SIGINT)" ;;
+    141) why="ended by SIGPIPE (its output's reader went away)" ;;
     143) why="ended by SIGTERM" ;; *) why="aborted with exit $2" ;;
   esac
   failed=$((failed + 1))
@@ -997,7 +999,7 @@ ended() {
 mpid="" mon=""
 gotest_cleanup() {
   local rc=$1
-  trap '' INT TERM HUP
+  trap '' INT TERM HUP PIPE
   set +e   # a cleanup step that fails must not end the cleanup (errexit would, before the RESULT line)
   [ -z "$mpid" ] || { kill "$mpid" 2>/dev/null; wait "$mpid" 2>/dev/null; }
   [ -z "$mon" ] || rm -f "$mon"
@@ -1012,6 +1014,7 @@ phase_gotest() {
   trap 'exit 130' INT
   trap 'exit 143' TERM
   trap 'exit 129' HUP
+  trap 'exit 141' PIPE
   mon=$(mktemp) resfile=$(mktemp)
   echo "== tunnel root test as root: go test -tags root -count=1 -v -run SameNetns ./internal/tunnel (desktop-split 5.1)"
   echo "   go $(command -v go || echo 'not found') ($(go version 2>/dev/null || true)); tree $repo"
@@ -1103,8 +1106,8 @@ remove_dir() { # only a directory run marked as its own
 
 cleanup_run() {
   local rc=$1
-  trap '' INT TERM HUP
-  set +e
+  trap '' INT TERM HUP PIPE
+  set +e   # no failed command, a failed write included, may end the cleanup before its end
   if [ "$fg_pid" -ne 0 ]; then kill "$fg_pid" 2>/dev/null; wait "$fg_pid" 2>/dev/null; fi
   teardown
   stop_follow
@@ -1207,6 +1210,7 @@ phase_run() {
   trap 'exit 130' INT
   trap 'exit 143' TERM
   trap 'exit 129' HUP
+  trap 'exit 141' PIPE
   echo "run $$" >"$dir/$marker"
   resfile=$dir/result
   chmod 0755 "$dir"
@@ -1265,6 +1269,12 @@ phase_run() {
 }
 
 phase_stop() { # the backstop of root-checks.sh's trap: whatever run left, and the directory
+  # It runs whole whatever happens to its output: a write that fails (a closed pipe, a revoked
+  # terminal) neither kills it (SIGPIPE ignored) nor ends it (no errexit), and output goes to
+  # /dev/null from the first failed write on.
+  trap '' INT TERM HUP PIPE
+  set +e
+  echo "tunnel-check stop: $dir" 2>/dev/null || exec >/dev/null 2>&1
   [ -d "$dir" ] || return 0
   [ ! -L "$dir" ] && [ "$(stat -c %u "$dir")" = 0 ] || { echo "-d: $dir is not root's" >&2; return 2; }
   if [ ! -f "$dir/$marker" ]; then

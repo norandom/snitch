@@ -34,8 +34,11 @@
 #      something it waits for does not come). A failed owners setup fails that step; the monitor
 #      run goes on. Never enforce mode. If snitchd.service is active it is stopped for the runs
 #      (that only detaches the programs: everything is allowed meanwhile) and started again after.
-#      The kill switch value found at the start is restored on exit. INT, TERM and HUP end the
-#      script after that restore, which ignores further signals: it runs once, whole.
+#      The kill switch value found at the start is restored on exit. INT, TERM, HUP and PIPE (the
+#      output's reader gone, as `| tee` is when the session drops) end the script after that
+#      restore, which ignores further signals and needs no write to succeed: it runs once, whole.
+#      Nothing covers a SIGKILL of the script: the service then stays stopped until
+#      `systemctl start snitchd` or, with the unit enabled at boot as the package does, a reboot.
 # exit 0 every step that ran passed, 1 a step failed, 2 usage or not run through sudo
 set -u
 at="" repo="" previous=""
@@ -57,24 +60,30 @@ case "$(stat -c %a /tmp)" in
   1777) ;;
   *) echo "/tmp is mode $(stat -c %a /tmp), not 1777; restore it first: sudo chmod 1777 /tmp"; exit 2 ;;
 esac
-# Signals: an interrupt, a TERM or a HUP (the operator's terminal or SSH/RDP session gone) ends
-# the script, and its EXIT trap runs: first early (the worktree, the build), from step 3 on
-# restore. Each starts by ignoring further signals, so a second Ctrl-C cannot cut restore short
-# before the service and the kill switch are back. (Until desktop-split's tunnel step restore was
-# the INT and TERM trap itself and the script went on after it ran; HUP ended it with no cleanup.)
+# Signals: an interrupt, a TERM, a HUP (the operator's terminal or SSH/RDP session gone) or a PIPE
+# (a write to output whose reader is gone, `| tee log` after the session dropped) ends the script,
+# and its EXIT trap runs: first early (the worktree, the build), from step 3 on restore. Each
+# starts by ignoring further signals, so a second Ctrl-C cannot cut restore short, and neither
+# depends on a write succeeding: restore puts the service and the kill switch back first, with
+# their output captured, and sends all later output to /dev/null once a write has failed.
+# (Until desktop-split's tunnel step restore was the INT and TERM trap itself and the script went
+# on after it ran; HUP and PIPE ended it with no cleanup at all.)
 # hold_signals/release_signals bracket a background start and the assignment of its pid: a signal
 # in between is acted on once the pid is known, so the trap can end that child.
-wt="" repo_main=$repo bin=""
+wt="" repo_main=$repo bin="" gotmp=""
 # shellcheck disable=SC2329  # invoked through the trap
 early() {
-  trap '' INT TERM HUP
+  trap '' INT TERM HUP PIPE
+  exec >/dev/null 2>&1   # nothing here is worth a line, and no failed write may stop it
   [ -n "$bin" ] && rm -f "$bin"
+  [ -n "$gotmp" ] && rm -rf "$gotmp"
   [ -n "$wt" ] && sudo -u "$user" git -C "$repo_main" worktree remove --force "$wt"
 }
 release_signals() {
   trap 'exit 130' INT
   trap 'exit 143' TERM
   trap 'exit 129' HUP
+  trap 'exit 141' PIPE
   [ -z "${pending:-}" ] || exit "$pending"
 }
 hold_signals() {
@@ -82,6 +91,7 @@ hold_signals() {
   trap 'pending=130' INT
   trap 'pending=143' TERM
   trap 'pending=129' HUP
+  trap 'pending=141' PIPE
 }
 trap early EXIT
 release_signals
@@ -93,6 +103,9 @@ if [ -n "$at" ]; then
 fi
 cd "$repo" || exit 2
 bin=$(sudo -u "$user" mktemp /tmp/snitchd-ch.XXXXXX)
+# go's work directories for the root runs of go test (the DNS and tunnel root tests): in one of
+# this run's, removed on every way out (a go killed by a signal leaves its own behind)
+gotmp=$(mktemp -d /tmp/root-checks-go.XXXXXX) && export GOTMPDIR="$gotmp"
 # The socket's own directory: snitchd sets it to 0755 (and refuses a shared one like /tmp).
 sockdir=/run/snitch-check
 sock=$sockdir/api.sock
@@ -151,25 +164,50 @@ clientdir="" prevbin="" prevtmp="" pwt="" ppid_d=""
 psock=$sockdir/prev.sock
 pstatus=/tmp/snitchd-ch-prev.status
 # shellcheck disable=SC2329  # invoked through the trap
+# ended <tenths> <pid>...: waits until each pid has ended (gone, or a zombie not yet reaped), for
+# at most tenths/10 s in all
+ended() {
+  ended_n=$1; shift
+  for ended_p in "$@"; do
+    [ -n "$ended_p" ] || continue
+    while [ "$ended_n" -gt 0 ] && kill -0 "$ended_p" 2>/dev/null &&
+      [ "$(sed -n 's/^.*) \(.\) .*/\1/p' "/proc/$ended_p/stat" 2>/dev/null)" != Z ]; do
+      sleep 0.1; ended_n=$((ended_n - 1))
+    done
+  done
+}
+# shellcheck disable=SC2329  # invoked through the trap
 restore() {
-  trap '' INT TERM HUP
+  rst=$?
+  trap '' INT TERM HUP PIPE
+  # 1. Before any write (a write can fail on a closed pipe or a revoked terminal, or wait on a
+  # stalled one): this run's daemons end, then the host's own state comes back, the kill switch
+  # and the service, with the tools' output captured into the message printed after.
+  rmsg=""
   [ -n "${dpid:-}" ] && kill "$dpid" 2>/dev/null
   [ -n "$ppid_d" ] && kill "$ppid_d" 2>/dev/null
+  ended 50 "${dpid:-}" "$ppid_d"
+  case "$kill_before" in
+    *'"value":["0x01"'*|*'"value":[1,'*) rout=$(bpftool map update pinned "$kill_map" key 0 0 0 0 value 1 0 0 0 2>&1) && rmsg="$rmsg; kill switch back to 1" || rmsg="$rmsg; kill switch back to 1 FAILED: $rout" ;;
+    *) [ -e "$kill_map" ] && { rout=$(bpftool map update pinned "$kill_map" key 0 0 0 0 value 0 0 0 0 2>&1) && rmsg="$rmsg; kill switch back to 0" || rmsg="$rmsg; kill switch back to 0 FAILED: $rout"; } ;;
+  esac
+  if [ "$was_active" = yes ]; then
+    rout=$(systemctl start snitchd.service 2>&1) && rmsg="$rmsg; snitchd.service started again" || rmsg="$rmsg; systemctl start snitchd.service FAILED: $rout"
+  fi
+  # Then the first write: if it fails, every later line goes to /dev/null.
+  echo "== restore (exit $rst): this run's daemons ended$rmsg" 2>/dev/null || exec >/dev/null 2>&1
+  # 2. tidying up: the steps' own leftovers, the run's files and worktrees
   [ -n "$odir" ] && [ -d "$odir" ] && sudo -u "$user" -H "$owners" stop -d "$odir"
   [ -n "$tdir" ] && [ -d "$tdir" ] && "$tunnel" stop -d "$tdir"
-  case "$kill_before" in
-    *'"value":["0x01"'*|*'"value":[1,'*) bpftool map update pinned "$kill_map" key 0 0 0 0 value 1 0 0 0 ;;
-    *) [ -e "$kill_map" ] && bpftool map update pinned "$kill_map" key 0 0 0 0 value 0 0 0 0 ;;
-  esac
-  [ "$was_active" = yes ] && systemctl start snitchd.service
   rm -rf "$sockdir"
   rm -f "$bin" "$pstatus"
+  [ -n "$gotmp" ] && rm -rf "$gotmp"
   [ -n "$prevtmp" ] && rm -f "$prevtmp"
   [ -n "$clientdir" ] && rm -rf "$clientdir"
   [ -n "$pwt" ] && [ -d "$pwt" ] && sudo -u "$user" git -C "$repo" worktree remove --force "$pwt"
   [ -n "$wt" ] && sudo -u "$user" git -C "$repo_main" worktree remove --force "$wt"
 }
-trap restore EXIT   # INT, TERM and HUP exit (above), so restore runs once, on the way out
+trap restore EXIT   # INT, TERM, HUP and PIPE exit (above), so restore runs once, on the way out
 
 # counters <socket>: "<decisions> <event_lost> <version>" from the daemon's status, read as you;
 # -1 for a counter the daemon does not serve. Exit 1 without a reply.

@@ -421,6 +421,7 @@ state_line() {
 }
 finish() { if [ "$failed" -eq 0 ]; then exit 0; else exit 1; fi; }
 cleanup() {
+  trap '' INT TERM HUP PIPE   # runs whole: a rule this run added is removed even if output is gone
   set +e
   stop_sub
   if [ "$rule_added" -eq 1 ]; then
@@ -431,6 +432,10 @@ cleanup() {
   rm -rf "$tmp"
 }
 trap cleanup EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM
+trap 'exit 129' HUP
+trap 'exit 141' PIPE
 
 echo "== snitchd API as $me through $sock"
 if [ -n "$operator" ]; then

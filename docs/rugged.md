@@ -79,8 +79,16 @@ main. The script, and nothing else:
 
 It never enters enforce mode. If `snitchd.service` is active it is stopped for the run and
 started again afterwards; the kill switch value found at the start is restored on exit. An
-interrupt, a TERM or a HUP (the terminal or the SSH session gone) ends the script after that
-restore, once: further signals during it are ignored.
+interrupt, a TERM, a HUP (the terminal or the SSH session gone) or a PIPE (its output piped to
+a reader that went away, as `| tee log` does when the session drops) ends the script after that
+restore, once: further signals during it are ignored, and it needs no write to succeed. The one
+way out nothing can cover is a SIGKILL of the script: snitchd.service then stays stopped until
+`sudo systemctl start snitchd` or, with the unit enabled at boot as the package enables it, a
+reboot (meanwhile the run's own monitor-mode daemon lives out its duration, and after it the
+host has no daemon: fail-open, everything allowed). Over a remote session, run it
+inside `tmux` (`tmux new -s root-checks`, then the command, `| tee` included if you want a log):
+a dropped session then leaves the run going to its normal end and its own restore, and
+`tmux attach -t root-checks` shows the output.
 On a host without an active BPF LSM it runs only the DNS tests and the tunnel root test. Exit 0 means every step
 that ran passed.
 
