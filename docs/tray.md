@@ -86,7 +86,9 @@ same program (or path, for an unknown program), destination, port and protocol i
 about again for 10 min. When the daemon reports that the rules changed (an answer here or in
 another front end, or a reload), the open question closes and the waiting ones are dropped,
 none of them held for those 10 min and none writing a rule: a connection the new rules leave
-undecided asks again with the daemon's next event about it. Because a question about a program outside the rules file is keyed by
+undecided asks again with the daemon's next event about it. After an Allow or Block, no
+question opens until the daemon reports a rules change, the rule is not added, the daemon is
+lost, or about 5 s have passed, so the answer's own report does not close the question after it. Because a question about a program outside the rules file is keyed by
 its path, a process that makes its path read like that of another program outside the rules
 file (by mounting its own binary over that program's path in a private mount namespace) raises
 a question that looks like that program's, and once it is answered, closed or left to time out,

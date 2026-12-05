@@ -188,7 +188,7 @@ func TestQuestionOneAtATimeCounts(t *testing.T) {
 	if s.do(client.Facts{Status: st}); len(s.posts) != 1 || s.posts[0].Note.Actions != nil || s.m.openNote != 5 {
 		t.Fatalf("notice while open: %+v", s.posts)
 	}
-	s.do(Pressed{NoteID: 5, Action: "allow"})
+	s.do(Closed{NoteID: 5}) // an answer would hold the next one until the reload (hold_test.go)
 	has(t, s.question().Body, "31 more waiting, 1 dropped")
 }
 

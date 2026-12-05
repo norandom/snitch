@@ -94,6 +94,7 @@ type Model struct {
 	notices     map[uint32]bool    // ids of posted notices until their Closed, retracted on quit (1.4)
 	posting     map[uint64]bool    // tokens of notices posted but not yet posted/postFailed (questions' tokens are 3.3's)
 	pending     map[uint64]ask.Key // token of a rule.add in flight -> its question's key (6.8)
+	heldSince   time.Time          // when an answer's rule.add was sent: no question opens until the hold ends (questions.go), zero when none
 	nextToken   uint64             // the token of the next post or send; 0 is never used
 }
 

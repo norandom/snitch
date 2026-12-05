@@ -11,8 +11,8 @@
 // Choices recorded here:
 //   - A question the tray retracts (rules reload, mode, down, pause, service gone) settles
 //     Failed, not Unanswered: the operator never declined it, so it is not snoozed and asks
-//     again when the connection happens again. Only the user's or the server's Closed and the
-//     timeout snooze.
+//     again when the connection happens again. Only the user's or the server's Closed, the
+//     timeout and an answer (questions.go) snooze.
 //   - A question whose note is still being posted (askToken, no note id yet) cannot be
 //     retracted; it is judged again when its posted arrives, by the conditions that last
 //     (pause, service, daemon loss). A mode change or a rules reload during that bus call leaves
@@ -94,9 +94,24 @@ func askAgain(m Model) (Model, []any) {
 	return askNext(m)
 }
 
-// tick is the gone notice's tick and the open question's 60 s timeout (5.7, 6.10).
+// unhold ends the hold after an answer and posts the next waiting question.
+func unhold(m Model) (Model, []any) {
+	if m.heldSince.IsZero() {
+		return m, nil
+	}
+	m.heldSince = time.Time{}
+	return askAgain(m)
+}
+
+// tick is the gone notice's tick, the bound of the hold after an answer, and the open
+// question's 60 s timeout (5.7, 6.10).
 func tick(m Model, now time.Time) (Model, []any) {
 	m, fx := goneTick(m, now)
+	if !m.heldSince.IsZero() && now.Sub(m.heldSince) >= holdTime {
+		var next []any
+		m, next = unhold(m)
+		fx = append(fx, next...)
+	}
 	if m.openNote == 0 || now.Sub(m.openSince) < questionTime {
 		return m, fx
 	}
@@ -139,9 +154,10 @@ func afterCaps(m Model, c Capabilities, now time.Time) (Model, []any) {
 	return discard(m, now, standing(m, false))
 }
 
-// afterDown drops the questions of a lost daemon (5.8).
+// afterDown drops the questions and the hold after an answer of a lost daemon (5.8).
 func afterDown(m Model, d client.Down, now time.Time) (Model, []any) {
 	m = down(m, d, now)
+	m.heldSince = time.Time{} // the lost session's reload may never come
 	return discard(m, now, standing(m, false))
 }
 
@@ -153,14 +169,15 @@ func afterFacts(m Model, st api.Status, now time.Time) (Model, []any) {
 	return m, append(fx, more...)
 }
 
-// afterLine drops every waiting question and closes the open note on a rules reload
-// (desktop-split 3.6), and otherwise what a mode change no longer fits.
+// afterLine drops every waiting question, closes the open note and ends the hold after an
+// answer on a rules reload (desktop-split 3.6), and otherwise drops what a mode change no
+// longer fits.
 func afterLine(m Model, s api.State, now time.Time) (Model, []any) {
 	before := mode(m)
 	m, fx := stateLine(m, s)
 	keep := standing(m, mode(m) != before)
 	if s.RulesChanged {
-		keep = keepNone
+		keep, m.heldSince = keepNone, time.Time{}
 	}
 	m, more := discard(m, now, keep)
 	return m, append(fx, more...)

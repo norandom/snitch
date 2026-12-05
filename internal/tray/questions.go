@@ -2,9 +2,12 @@
 // the policy (ask.From) into the waiting list; when no question is open, the next one is posted
 // under a token (askToken) until the notification server gives its note id (openNote). A press
 // counts only for that note id and only for allow or block: the note is retracted, the rule.add
-// of the answer is sent under a fresh token, and the question settles as answered. The daemon's
-// answer to that request becomes a notice; an error also lifts the key's snooze, and the
-// operator refusal turns the tray into a reader.
+// of the answer is sent under a fresh token, and the question settles as answered. Then no
+// question opens (heldSince) until the rules-changed line that rule causes, which would close it
+// (desktop-split 3.6), an error answer, the daemon's loss or a tick holdTime on (discard.go);
+// events meanwhile wait as behind an open question. The daemon's answer to that request becomes
+// a notice; an error also lifts the key's snooze, and the operator refusal turns the tray into
+// a reader.
 //
 // Choices recorded here:
 //   - Without a notification service (8.6) or while paused (5.10) events ask nothing and
@@ -28,6 +31,10 @@ import (
 // answers are the action keys of a question note and the answers they stand for.
 var answers = map[string]ask.Answer{"allow": ask.Allow, "block": ask.Block}
 
+// holdTime bounds the hold after an answer when its rules-changed line never comes; the daemon
+// sends that line within its 2 s poll.
+const holdTime = 5 * time.Second
+
 // event offers the question an event stands for and posts it when none is open.
 func event(m Model, e client.EventLine, now time.Time) (Model, []any) {
 	if m.paused || !m.canNotify {
@@ -41,9 +48,13 @@ func event(m Model, e client.EventLine, now time.Time) (Model, []any) {
 	return askNext(m)
 }
 
-// askNext posts the oldest waiting question when none is open. The counts are read before
-// Next (2.4 note): waiting behind the one now opened, and dropped since none waited.
+// askNext posts the oldest waiting question when none is open and no answer holds it. The
+// counts are read before Next (2.4 note): waiting behind the one now opened, and dropped since
+// none waited.
 func askNext(m Model) (Model, []any) {
+	if !m.heldSince.IsZero() {
+		return m, nil
+	}
 	st := m.queue.Stats()
 	queue, q, ok := m.queue.Next()
 	if !ok {
@@ -95,8 +106,8 @@ func pressed(m Model, p Pressed, now time.Time) (Model, []any) {
 	m.pending = pending
 	m.queue = m.queue.Settle(ask.Answered, now)
 	m.openNote, m.openSince, m.openActs = 0, time.Time{}, false
-	m, next := askNext(m)
-	return m, append(fx, next...)
+	m.heldSince = now
+	return m, fx
 }
 
 // answered turns the daemon's answer to a rule.add into a notice (6.7, 6.8). An error lifts the
@@ -120,7 +131,9 @@ func answered(m Model, a client.Answered) (Model, []any) {
 	if a.Role {
 		m.writer = false
 	}
-	return postNotices(m, []Note{noteRuleFailed(a.Err)})
+	m, fx := postNotices(m, []Note{noteRuleFailed(a.Err)})
+	m, next := unhold(m)
+	return m, append(fx, next...)
 }
 
 // capabilities records what the notification service can do (8.6).

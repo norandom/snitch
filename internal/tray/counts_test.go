@@ -17,8 +17,8 @@ func TestQuestionLastWaitingShowsDropped(t *testing.T) {
 	for i := range ask.MaxWaiting + 1 { // 32 wait, 1 dropped
 		s.do(to(fmt.Sprintf("8.8.%d.%d", i/200, i%200+1)))
 	}
-	for id := uint32(1); id <= ask.MaxWaiting; id++ { // answer until the last waiting one opens
-		s.do(Pressed{NoteID: id, Action: "allow"})
+	for id := uint32(1); id <= ask.MaxWaiting; id++ { // dismiss until the last waiting one opens
+		s.do(Closed{NoteID: id})
 		n := s.question()
 		s.do(posted{Token: s.m.askToken, NoteID: id + 1})
 		if id == ask.MaxWaiting && !strings.Contains(n.Body, "0 more waiting, 1 dropped") {

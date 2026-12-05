@@ -110,8 +110,9 @@ func TestFlushRulesChanged(t *testing.T) {
 	}
 }
 
-// desktop-split 3.6, 6.11: an answer that came before the reload is written once and its key stays snoozed;
-// the reload closes the question posted after it, and late presses on either note write nothing.
+// desktop-split 3.6, 6.11: an answer that came before the reload is written once and its key
+// stays snoozed; a reload later than the hold's 5 s closes the question opened when the hold
+// ended, and late presses on either note write nothing.
 func TestRulesChangedAfterAnswer(t *testing.T) {
 	s := script(t, true, writerCaps)
 	s.shown(to("1.1.1.1"), 5)
@@ -119,7 +120,8 @@ func TestRulesChangedAfterAnswer(t *testing.T) {
 	if len(s.sends) != 1 || len(s.retracts) != 1 || s.retracts[0].NoteID != 5 {
 		t.Fatalf("answer: sends %+v retracts %+v", s.sends, s.retracts)
 	}
-	has(t, s.question().Body, "2.2.2.2")
+	s.at = s.at.Add(holdTime)
+	has(t, s.do(Tick{}).question().Body, "2.2.2.2")
 	s.do(posted{Token: s.m.askToken, NoteID: 6})
 	s.do(reloaded).quiet("reload after the answer", 6)
 	s.do(Pressed{NoteID: 5, Action: "allow"}).quiet("second press on the answered note")
