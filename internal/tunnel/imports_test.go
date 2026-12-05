@@ -15,7 +15,7 @@ var allowedImports = map[string]bool{
 	"github.com/norandom/snitch/internal/ask":      true, // ask.Local, the clients' local network
 	"github.com/norandom/snitch/internal/clean":    true, // the definition of text that may be shown
 	"github.com/norandom/snitch/internal/contract": true,
-	"golang.org/x/sys/unix":                        true, // pidfd and the tun ioctl (netns.go)
+	"golang.org/x/sys/unix":                        true, // pidfd and the tun ioctl (netns.go), rtnetlink sockets (rtnetlink.go)
 }
 
 // forbiddenDeps are the packages on the decision side: neither the package nor anything it
