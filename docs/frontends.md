@@ -237,6 +237,16 @@ The tray offers both answers. A front end may ship with Block and Later only - t
 question of the Hyprland package does - and its Allow keys then wait for a `writeGate` fact in
 `status` that no daemon sets today; this guide will say so when one does.
 
+A temporary answer is the same `rule.add` with `ttl`, a duration string in whole seconds from
+`1m` to `24h` inclusive (`"ttl": "15m"`; the `temporary` key of the user's configuration has
+the same bounds). Send `ttl` only when the `status` reply's
+`version` is at least `1.4.0`, and otherwise offer no temporary answer: an older daemon ignores
+a field it does not know and writes the rule as a permanent one. `api.AcceptsTTL` makes the
+comparison: the three numbers after an optional `v`, a `-` or `+` suffix ignored; `dev` (a
+plain build) and an unreadable version count as older. A `ttl` the daemon refuses comes back as
+an `error` naming `ttl` and the reason, and nothing was written
+([`examples/api.md`](../examples/api.md), rule.add).
+
 ## Find the operator
 
 Who may answer is the daemon's decision, made from two facts: uid 0 writes, and so does the

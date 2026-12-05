@@ -40,6 +40,10 @@ type Request struct {
 	Port     int    `json:"port,omitempty"`     // rule.add, rule.remove
 	Verdict  string `json:"verdict,omitempty"`  // rule.add
 	Note     string `json:"note,omitempty"`     // rule.add
+	// TTL makes a rule.add temporary: a duration in whole seconds from 1m to 24h ("15m",
+	// ttl.go); absent for a permanent rule. Parse refuses it on every other type. It comes last
+	// so a request without it encodes as before.
+	TTL string `json:"ttl,omitempty"`
 }
 
 // Reply answers one request ("reply"); the payload fields are set per request type.
@@ -115,12 +119,6 @@ type Event struct {
 	// reads it (Req 7.7). It closes the event.
 	Exe string `json:"exe,omitempty"`
 }
-
-// The tunnel classes on an event and a row (Req 7.1, 7.4). An ordinary flow carries none.
-const (
-	TunnelTransport = "transport" // a tunnel carrier's encapsulated traffic to its peer
-	TunnelInner     = "inner"     // a flow whose route leaves through a tunnel interface
-)
 
 // RuleRef names the rule behind a verdict.
 type RuleRef struct {
@@ -221,8 +219,13 @@ type Status struct {
 	// classification; it comes after Hook so every field above keeps its place.
 	Tunnels *TunnelStatus `json:"tunnels,omitempty"`
 	// Identity is the daemon's identity warning (identity-subvolume); absent when there is none
-	// and on older daemons. It comes last so every field above keeps its place.
+	// and on older daemons. It comes after Tunnels so every field above keeps its place.
 	Identity *IdentityStatus `json:"identity,omitempty"`
+	// WriteGate is the write-gate fact (desktop-split Req 4.13): true once the daemon guards
+	// loosening writes beyond the caller's uid (the write-gate follow-up). This version declares
+	// it and never sets it, so it is false and absent from the encoding. The terminal question
+	// (internal/popup, task 4.4) is to offer its allow answers only while it is true. It comes last.
+	WriteGate bool `json:"writeGate,omitempty"`
 }
 
 // IdentityStatus carries the identity warning's lines as the daemon logs them, each cleaned
@@ -230,24 +233,6 @@ type Status struct {
 // advice; or one note when the check could not finish.
 type IdentityStatus struct {
 	Lines []string `json:"lines"`
-}
-
-// TunnelStatus is what the daemon knows about tunnels (Req 7.1, 7.3). Carriers, Held and
-// Scanned are of the process scan the classification uses; Partial and Problems are the newest
-// scan's and the route side's observations: a problem that names a running program comes and
-// goes with that program. Every string is cleaned for display and the lists are bounded.
-type TunnelStatus struct {
-	Carriers   []string `json:"carriers"`             // executables recognised as tunnel carriers
-	Held       []string `json:"held"`                 // the tun interfaces those carriers hold
-	Interfaces []string `json:"interfaces"`           // tunnel interfaces: a flow routed into one is inner
-	WireGuard  []string `json:"wireguard,omitempty"`  // those interfaces that are kernel WireGuard
-	Note       string   `json:"note,omitempty"`       // what snitch cannot see of kernel WireGuard
-	Holders    string   `json:"holders"`              // "capabilities present", or why no tun holder is recognised
-	Scanned    string   `json:"scanned"`              // RFC 3339 start of the scan in use; "" for none
-	Partial    bool     `json:"partial,omitempty"`    // the newest scan stopped early
-	OverBudget uint64   `json:"overBudget,omitempty"` // route lookups over the budget since start: not inner
-	Slow       uint64   `json:"slow,omitempty"`       // route lookups the pump cut short or refused: not inner
-	Problems   []string `json:"problems,omitempty"`
 }
 
 // Hook states reported in HookStatus.State.

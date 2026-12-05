@@ -319,12 +319,22 @@ the rest, including the items cut from the lists.
 another file (see `docs/daemon.md`, "Program identity"): the lines the daemon logs, each cleaned
 for display, one per program and exposed filesystem (ten at most, then a line counting the
 rest), then one line of advice; or a single note when the check was skipped or stopped. It
-comes last in the status and is absent when there is nothing to say and on older daemons. It
-informs; no verdict reads it.
+follows the facts above in the status and is absent when there is nothing to say and on older
+daemons. It informs; no verdict reads it.
 
 ```json
 "identity": {"lines": ["warning: curl: on btrfs at /, /home: another file can carry this program's identity (btrfs subvolumes share one device and each numbers its inodes anew)",
                        "warning: a local user who can write somewhere on these filesystems can make another binary pass as these programs and get their rules (worked out from the kernel source, not demonstrated end to end); verdicts are unchanged and the daemon keeps running; keep user-writable space off these filesystems (docs/daemon.md, \"Program identity\"; tracked as identity-subvolume)"]}
+```
+
+`writeGate` is the write-gate fact: `true` once the daemon guards writes that loosen the rules
+beyond the caller's uid (the planned `write-gate` change). No daemon sets it yet: it is absent
+from every status today, and absent means not in effect. The terminal question is to offer its
+allow answers only when it is `true`; the tray's Allow does not wait for it
+(`docs/frontends.md`). Once set it reads:
+
+```json
+"writeGate": true
 ```
 
 ### rules
@@ -619,6 +629,32 @@ value). Neither refusal changes the overlay.
 
 ```json
 {"type": "reply", "id": 12, "ok": true, "text": "rule added: curl to example.org allow (applies within 5 s)"}
+```
+
+Optional `ttl` asks for a temporary rule: a duration string in whole seconds from `1m` to `24h`
+inclusive (`"15m"`, `"1h30m"`, `"86400s"`). A daemon from version 1.4.0 checks it before it
+writes anything; a request with any other `ttl` is an `error` with the request's id and
+one of `ttl: must be between 1m and 24h` (zero, negative, out of range),
+`ttl: must be whole seconds`, `ttl: not a duration such as 15m or 1h30m` or
+`ttl: must be a string such as "15m"` (a number, `null`, any other JSON type). None of them
+quotes the value. A `ttl` on any other request type is refused with
+`ttl: only rule.add takes a time-to-live`. A daemon older than 1.4.0 ignores the field and
+writes a permanent rule, so a client sends `ttl` only to a daemon whose `status.version` is at
+least 1.4.0 (`docs/frontends.md`). Keeping a temporary rule apart from the overlay and dropping
+it at its deadline is the daemon's next step (desktop-split task 4.3); a daemon built before
+that step accepts a valid `ttl` and writes the rule into the overlay as a permanent one.
+A temporary rule is reported with `source: "temporary"` in `rules` and in an event's `rule`.
+
+```json
+{"type": "rule.add", "id": 14, "program": "curl", "to": "203.0.113.7", "proto": "tcp", "port": 443, "verdict": "deny", "ttl": "15m"}
+```
+
+```json
+{"type": "rule.add", "id": 15, "program": "curl", "to": "203.0.113.7", "verdict": "deny", "ttl": "1d"}
+```
+
+```json
+{"type": "error", "id": 15, "error": "ttl: not a duration such as 15m or 1h30m"}
 ```
 
 ### rule.remove

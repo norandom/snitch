@@ -33,6 +33,8 @@ var apiExamples = []string{
 	`{"type": "rule.add", "id": 12, "program": "curl", "to": "example.org", "verdict": "allow"}`,
 	`{"type": "rule.remove", "id": 13, "program": "curl", "to": "9.9.9.9/32", "proto": "tcp", "port": 443}`,
 	`{"type": "rule.remove", "id": 13, "program": "curl", "to": "example.org"}`,
+	`{"type": "rule.add", "id": 14, "program": "curl", "to": "203.0.113.7", "proto": "tcp", "port": 443, "verdict": "deny", "ttl": "15m"}`,
+	`{"type": "rule.add", "id": 15, "program": "curl", "to": "203.0.113.7", "verdict": "deny", "ttl": "1d"}`,
 }
 
 // FuzzParse: a line parses to a request of a known type with the fields that type needs, or
@@ -45,7 +47,11 @@ func FuzzParse(f *testing.F) {
 	}
 	for _, s := range []string{"", "null", "[]", `{"type":""}`, `{"type":"x","id":-1}`,
 		`{"type":"rule.add","id":"1"}`, `{"type":"subscribe","events":false,"summary":false}`,
-		`{"type":"status","id":1e999}`, "{\"type\":\"status\",\"note\":\"\xff\"}"} {
+		`{"type":"status","id":1e999}`, "{\"type\":\"status\",\"note\":\"\xff\"}",
+		`{"type":"rule.add","program":"p","to":"t","verdict":"deny","ttl":"24h0m0.5s"}`,
+		`{"type":"rule.add","program":"p","to":"t","verdict":"deny","ttl":null}`,
+		`{"type":"rule.add","program":"p","to":"t","verdict":"deny","ttl":86400}`,
+		`{"type":"rule.remove","program":"p","to":"t","ttl":"15m"}`} {
 		f.Add([]byte(s))
 	}
 	f.Fuzz(func(t *testing.T, line []byte) {
@@ -77,7 +83,11 @@ func checkParseError(t *testing.T, req Request, e *Error) {
 
 // wireRequest is the line a client sends for req, with the subscribe flags explicit.
 func wireRequest(req Request) []byte {
-	b, err := json.Marshal(rawRequest{Request: req, Events: &req.Events, Summary: &req.Summary})
+	raw := rawRequest{Request: req, Events: &req.Events, Summary: &req.Summary}
+	if req.TTL != "" {
+		raw.TTL, _ = json.Marshal(req.TTL)
+	}
+	b, err := json.Marshal(raw)
 	if err != nil {
 		panic(err)
 	}

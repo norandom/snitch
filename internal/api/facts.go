@@ -37,3 +37,27 @@ type TraceStep struct {
 	Program string `json:"program,omitempty"`
 	Path    string `json:"path,omitempty"`
 }
+
+// The tunnel classes on an event and a row (Req 7.1, 7.4). An ordinary flow carries none.
+const (
+	TunnelTransport = "transport" // a tunnel carrier's encapsulated traffic to its peer
+	TunnelInner     = "inner"     // a flow whose route leaves through a tunnel interface
+)
+
+// TunnelStatus is what the daemon knows about tunnels (Req 7.1, 7.3). Carriers, Held and
+// Scanned are of the process scan the classification uses; Partial and Problems are the newest
+// scan's and the route side's observations: a problem that names a running program comes and
+// goes with that program. Every string is cleaned for display and the lists are bounded.
+type TunnelStatus struct {
+	Carriers   []string `json:"carriers"`             // executables recognised as tunnel carriers
+	Held       []string `json:"held"`                 // the tun interfaces those carriers hold
+	Interfaces []string `json:"interfaces"`           // tunnel interfaces: a flow routed into one is inner
+	WireGuard  []string `json:"wireguard,omitempty"`  // those interfaces that are kernel WireGuard
+	Note       string   `json:"note,omitempty"`       // what snitch cannot see of kernel WireGuard
+	Holders    string   `json:"holders"`              // "capabilities present", or why no tun holder is recognised
+	Scanned    string   `json:"scanned"`              // RFC 3339 start of the scan in use; "" for none
+	Partial    bool     `json:"partial,omitempty"`    // the newest scan stopped early
+	OverBudget uint64   `json:"overBudget,omitempty"` // route lookups over the budget since start: not inner
+	Slow       uint64   `json:"slow,omitempty"`       // route lookups the pump cut short or refused: not inner
+	Problems   []string `json:"problems,omitempty"`
+}

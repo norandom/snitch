@@ -1,6 +1,6 @@
 // codec.go: one JSON object per line in both directions. The reader bounds a line at LineLimit
 // and stays usable after a long one (the rest of the line is discarded); the encoder emits
-// exactly one object plus "\n"; Parse checks type, id and the fields each type needs.
+// exactly one object plus "\n"; Parse checks type, id, the fields each type needs and a ttl.
 package api
 
 import (
@@ -80,11 +80,13 @@ var requestTypes = map[string]bool{"status": true, "rules": true, "programs": tr
 	"snapshot": true, "subscribe": true, "unsubscribe": true, "trial": true, "keep": true,
 	"unkeep": true, "end": true, "rule.add": true, "rule.remove": true}
 
-// rawRequest is Request with presence-aware subscribe flags so their defaults can be applied.
+// rawRequest is Request with presence-aware subscribe flags so their defaults can be applied,
+// and the ttl as it came (nil when absent) so its presence and type can be checked (ttl.go).
 type rawRequest struct {
 	Request
-	Events  *bool `json:"events"`
-	Summary *bool `json:"summary"`
+	Events  *bool           `json:"events"`
+	Summary *bool           `json:"summary"`
+	TTL     json.RawMessage `json:"ttl,omitempty"`
 }
 
 // Parse decodes one request line. On failure it returns the error message to send, with the
@@ -111,6 +113,11 @@ func Parse(line []byte) (Request, *Error) {
 	if err := validate(req); err != nil {
 		return fail(err.Error())
 	}
+	ttl, err := requestTTL(req.Type, raw.TTL)
+	if err != nil {
+		return fail(err.Error())
+	}
+	req.TTL = ttl
 	return req, nil
 }
 
