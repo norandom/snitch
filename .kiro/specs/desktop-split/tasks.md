@@ -1350,4 +1350,33 @@ Rules for this spec:
   tcp/443 allow over a `442-443` deny frees 442 too until expiry: refuse a temporary allow
   that would shadow a wider deny, or document it. FOR 4.4: show temporary rules as their
   own class in `table/cover.go`; keep any `WriteGate: true` fixture in `_test.go` files.
+- 4.3, NOT STARTED IN CODE (2026-12-05, 20:30): an implementer was given 15 minutes, judged
+  rightly that ten fail-safe properties with tests do not fit, committed nothing and left a
+  design. The controller ratifies it as the starting point for the next attempt (to be
+  reviewed like any task): the state file is `/var/lib/snitch/temporary.json` (design.md),
+  a JSON list of rule fields with `until` in RFC 3339 UTC, mode 0600, written by temporary
+  file and rename in the same directory (the pattern of `internal/trial` `writeAtomic`),
+  read only when it is a regular file owned by root and not writable by group or others;
+  any failure of the file moves it aside as `temporary.json.corrupt-<unix time>` with one
+  log line and is never fatal; a record that does not parse, has no `until`, or has `until`
+  beyond now plus the maximum time-to-live is DROPPED. The deadline is wall clock, read
+  through the reloader's clock seam: a forward step expires early (back to the permanent
+  rules), a backward step is capped by the "beyond now plus 24h" rule. Write path: a
+  second temporary rule on the same key replaces the first and takes the new deadline
+  (the reply says so); every write, temporary and permanent, is validated with
+  `rules.MergeTemporary` over the current three sources before anything is written, with a
+  fixed error for an overlap; a temporary allow that would remove a permanent deny wider
+  than its own keys is refused; a path program declared by a temporary rule lives in the
+  store only, and `editProgram` looks at both places. Merge call: `MergeTemporary(base,
+  overlay, store)` with a non-nil store; if only that fails, `Merge(base, overlay)` and one
+  log line. Expiry: a job under the one runner with a tick of a few seconds drops rules at
+  or past their deadline, rewrites the file, and reloads (the usual rules-changed line);
+  a failed rewrite still drops the rule in memory, and the next start drops it by its
+  deadline; rules past their deadline at start are dropped before the first load.
+  `rule.remove` of a key held both as temporary and in the overlay removes the temporary
+  one and the reply names the source. The rules listing gains no field for the deadline
+  (design.md gives it none). Remove cc39d0b's refusal, its test, and the sentence and
+  example in `examples/api.md`. Files the caps will force beside the boundary:
+  `cmd/snitchd/temporary_store.go`, `temporary_check.go`. Give the implementer the time
+  the task needs; do not time-box it.
 
