@@ -5,7 +5,8 @@ keyed by the program's executable and the destination. Rules from a file, learni
 bounded enforce. Needs Linux >= 6.12 with the `bpf` LSM active.
 
 This file is the operator's reference: running the daemon by hand, the rules file, the
-fail-safes, rules by name, the systemd units, the trial verbs and the API. For the install
+fail-safes, rules by name, socket owners, tunnels, the systemd units, the trial verbs and the
+API. For the install
 steps see the [README](../README.md#install); for the user binary see [tui.md](tui.md) and
 [tray.md](tray.md).
 
@@ -111,6 +112,198 @@ two of them instead of piling up. A loaded iterator shows `iterator loaded`, and
 `counters.owners` carries `runs` and `bound`. Without byte counting nothing is parked, and the
 line and the section are absent. The `owners:` line comes after `dns:` and before `version:`.
 
+## Tunnels
+
+Traffic through Tailscale, WireGuard or OpenVPN shows up twice: the application's connection to
+an address inside the tunnel, and the tunnel daemon's encrypted packets to its peer. The daemon
+labels both on its events and on the table rows they make, so the clients can count the
+traffic once. The label
+is for counting only: it is attached after the kernel's verdict, no rule, verdict or mode reads
+it, and a rule applies to tunnel traffic as to any other connection. The classification runs
+with the [API](#api) (`-api ""` turns both off).
+
+### Classes
+
+- `transport`: a carrier's encrypted traffic to its peer. A carrier is a process that holds a
+  tun device (`tailscaled`, `wireguard-go`, `boringtun`, `openvpn` in tun mode), or any process
+  of a program named in the list file below. Only its UDP to a global unicast address outside
+  the local network counts, and not on port 53 (DNS) or 3478 (STUN); its TCP counts only for a
+  program the list marks `tcp`. Everything else a carrier sends (DNS, STUN, its control plane and
+  updates over TCP unless listed `tcp`, the local network) is ordinary.
+- `inner`: another process's flow whose route leaves through a tunnel interface, that is a
+  layer-3 tun device (not a tap) or a kernel WireGuard device. The event and the row also carry
+  the interface (`tunnelVia`). A carrier's own flows are never inner: Tailscale and wg-quick
+  send them past the tunnel by a socket mark the daemon's route lookup does not see. The label
+  follows the route an unmarked socket would get, so a socket bound to the physical interface is
+  labelled inner while its packets leave in clear (see the limits).
+- ordinary: everything else, and everything the daemon is unsure of.
+
+A row has the class of its most recent event. Bytes are counted per socket and go to the row of
+the socket's most recent event, so a row's whole byte total counts under its current class.
+
+### Recognised without configuration
+
+Run as root (the service does), the daemon recognises a process that holds a tun device in its
+own network namespace, and the tun and WireGuard interfaces of that namespace. Tailscale
+in its default mode, `wireguard-go`, `boringtun` and OpenVPN in tun mode over UDP need no
+configuration. Recognising a tun holder needs `CAP_SYS_PTRACE` and `CAP_NET_ADMIN` and a Yama
+`ptrace_scope` below 3; `holders` says `capabilities present` when the daemon has them and why
+not otherwise. Having them does not prove the check works (AppArmor or seccomp can refuse it):
+a tun interface the scan found no holder for is listed as an observation, which is also what a
+container's VPN or a persistent device nobody holds looks like.
+
+### The list file
+
+`/etc/snitch/tunnels` names further carriers, one program per line: an absolute path, or the
+base name of the executable, optionally followed by ` tcp` to make the program's TCP to a peer
+transport as well. Blank lines and lines starting with `#` are ignored.
+
+```text
+# Tailscale with userspace networking (tailscaled --tun=userspace-networking) holds no tun
+# device, so it is a carrier only when listed. Applications reach the tailnet through its
+# proxy on this host, so there is no inner flow to mark; its transport is marked.
+/usr/sbin/tailscaled
+
+# OpenVPN over TCP (proto tcp-client): its TCP to the server is the transport.
+openvpn tcp
+```
+
+The file follows the operator file's rule: a regular file owned by root that neither group nor
+others can write. A missing file is no list and no problem. A file that breaks the rule, cannot
+be read or is larger than 64 KiB lists nothing and shows one problem; a line that does not parse
+lists nothing and shows a problem naming its line number (never its text), up to eight such
+lines and a count of the rest; at most 256 programs are kept. A name entry matches only an
+executable file owned by root, with one link, writable by neither group nor others, on a mount
+without `nosuid`; a path entry matches the file at that path, reached without a symbolic link.
+Either matches only when the running process's executable is that file, and then every process
+of that executable is a carrier, whoever runs it. The file is checked every 2 s (presence,
+inode, size, modification time, owner, mode); after a change the next scan reloads it, and that
+scan starts at once unless one is still running.
+
+### When the facts change, and what they cost
+
+The process scan runs when the daemon starts, every 10 s and when the list file changes; the
+interface read runs when the daemon starts, every 10 s and at the next 2 s check after a route,
+rule or link change. Both run beside the event pump, never on it, one of each at a time: a scan
+or read that hangs holds only its own goroutine, and the status says how long it has been
+running. Until the
+first scan has finished nothing is marked. While newer scans stop early or fail, the last
+complete scan stays in use until 60 s after it started; after that the newest scan is used, and
+once the newest scan is 60 s old (scans keep hanging) nothing is marked until one finishes.
+
+On the event pump each event costs a lookup of the scan's carriers and, while a tunnel interface
+exists, the route answer for its destination: a cached answer (a map lookup and one
+non-blocking read of the route watcher; 0.66 us measured in review), kept 30 s per address and
+emptied on any route, rule or link change, or on a miss one route lookup from the kernel (about
+20 us). An inner flow asks twice, for its class and for its interface. Misses beyond 64 a second
+answer not inner and are not kept (`overBudget`). A lookup that takes longer than 20 ms answers
+not inner and is not waited for, no other lookup starts while it is still running, and in each
+one-second window the pump spends at most 50 ms on lookups plus the one that crosses that line
+(`slow`); such an answer is kept for 30 s like any other. A lookup that has run longer than 1 s
+is listed among the problems with how long it has run.
+
+### What `snitchd status` shows
+
+One `tunnels:` line with the facts, then one line for the kernel WireGuard note and one per
+problem. A host with Tailscale:
+
+```text
+tunnels:   carriers /usr/sbin/tailscaled; held tailscale0; interfaces tailscale0; holders capabilities present; scanned 2026-12-05T10:00:00Z
+```
+
+A host with no tunnel, and a daemon run without root, which recognises no tun holder:
+
+```text
+tunnels:   carriers none; held none; interfaces none; holders capabilities present; scanned 2026-12-05T10:00:00Z
+tunnels:   carriers none; held none; interfaces tailscale0; holders not checked: the daemon lacks CAP_SYS_PTRACE and CAP_NET_ADMIN; only listed programs are carriers; scanned 2026-12-05T10:00:00Z
+tunnels:   problem: tun interface tailscale0 has no recognised holder (another network namespace, a persistent device, or a refused check); its holder's traffic counts as ordinary unless the holder is listed
+```
+
+`partial`, `over budget N` and `slow N` are appended when they apply. The status reply carries
+the same facts as `tunnels` ([reference](../examples/api.md#status)). Problems are observations
+of the newest scan and interface read: a problem about a listed program that is running comes
+and goes with that program.
+
+### Limits
+
+Labels that can mislead:
+
+- The `inner` label follows the route an unmarked socket of the daemon's user would get. It is
+  wrong for sockets that pick their own way out: `SO_BINDTODEVICE`, `IP_UNICAST_IF`,
+  `IP_PKTINFO`, a multicast interface, a socket mark, rules by user id range, and multipath
+  routes. A socket bound to the physical interface is labelled inner while its packets leave in
+  clear.
+- `inner` says where the route leads, not that a tunnel daemon carries the traffic on. The
+  process holding a tun device can route IPv6 prefixes into it with router advertisements, so
+  traffic to those prefixes is inner whoever reads the device. Clients show the interface
+  beside the mark for this reason.
+- With an exit node the route to every public address leads into the tunnel, so applications'
+  flows to the internet are inner.
+- A carrier the scan did not recognise (an unprivileged daemon, a scan that stopped early) can
+  have its own flows labelled inner. A carrier whose traffic enters another tunnel is ordinary.
+- One socket can carry transport and ordinary traffic: Tailscale sends its packets to peers and
+  its STUN probes to port 3478 from one UDP socket, and also its packets to peers on the local
+  network, which are ordinary. Its bytes go to the row of its most recent event, so transport
+  bytes can land on the STUN or LAN row and the reverse; with several peers on one socket, the
+  bytes of all of them go to whichever peer's row had the latest event.
+- A row is keyed by program name, path, address, port and protocol, not by the executable's
+  identity. For a carrier the rules file does not name, a user who mounts their own binary over
+  the carrier's path in a private mount namespace (the kernel then reports the same path) and
+  sends to one of the carrier's peers (the API shows those to every local user) shares the
+  carrier's row: their ordinary events clear its class whenever they like, and their socket's
+  bytes count as transport whenever the carrier's event was the latest. They can do this only
+  towards the carrier's peers.
+- Tun holders are recognised by process id. A holder that exits stays a carrier for its id until
+  the next scan, or for up to 60 s while scans are cut short; a process of the same executable
+  that is given that id meanwhile is labelled transport.
+- A route lookup over the budget answers not inner for that event; one cut short or refused
+  for time answers not inner for 30 s.
+
+Traffic snitch does not see or does not recognise:
+
+- Kernel WireGuard (wg-quick with the kernel module) holds no tun device and is never a carrier.
+  The kernel sends its encrypted packets itself, not through a program's socket call, so the
+  hooks are not expected to see them (read from the kernel source, not tested on a host): its
+  transport is not counted at all, and flows routed into it are inner, so the traffic counts
+  once. The status shows a note while such an interface exists.
+- OpenVPN with data channel offload (DCO) holds no tun device and its interface is not one of
+  the tunnel kinds: it is not a carrier unless listed, and flows into it are not inner. OpenVPN
+  in tap mode is not a tunnel here either.
+- Containers and other namespaces: a carrier whose tun device lives in another network namespace
+  (a container's own VPN), and processes in another mount namespace, are ordinary, so their
+  traffic still counts twice. Flows from other network namespaces are classified by the
+  daemon's own routes.
+- A daemon without root, or under Yama `ptrace_scope` 3, recognises no tun holder; recognising
+  OpenVPN after it dropped privileges (`--user`) needs `CAP_SYS_PTRACE`. Then only listed
+  programs are carriers; `holders` says so.
+- Tailscale with userspace networking is a carrier only when listed. Its DERP relay runs over
+  TCP 443 and is ordinary unless the line says `tcp`, which also marks its control plane (also
+  TCP 443) as transport.
+- Ports 53 and 3478 are never transport, and a peer on the local network is ordinary.
+- Bytes of a carrier's socket the daemon saw no event for (connected before the daemon started)
+  go to the carrier's `earlier` row, which carries no class.
+
+Scan and list limits:
+
+- Any user can attach to a host tun device that has no owner or group and a free queue (a
+  persistent device nobody holds, or a multiqueue device: `ip tuntap` or a networkd `.netdev`
+  without `User=`/`Group=` or with `MultiQueue=`) and is then a carrier for their own process.
+- The check of a tun holder holds a second reference to its device for four system calls. A
+  holder re-creating a single-queue device of the same name in that moment (OpenVPN restarting
+  with `dev tun0`) can get `EBUSY` (read from the kernel source, not tested).
+- A scan stops at 2 s, 65536 entries of `/proc`, 4096 descriptors in a process or 64 checks of
+  a tun holder, and any user can make it stop early; carriers beyond the cut are missing, the
+  status says `partial`, and they show as ordinary.
+- A carrier is known only after a scan: about one scan period (10 s) late, later while a scan
+  runs long; a new tunnel interface makes flows inner after the next interface read.
+- A listed program whose executable was replaced on disk ("(deleted)") is not listed until it
+  restarts; tun holders are recognised all the same.
+- A mount root made without `nosuid` is trusted as it shows; a path entry trusts its path, so
+  whoever can write the directory decides what it names; any user who runs a listed program is a
+  carrier by that program's identity.
+- Without a route watcher (its socket could not be opened; a problem says so) every inner answer
+  costs a route lookup within the budget.
+
 ## Service
 
 `systemd/snitchd.service` runs the daemon as root from boot with the default rules
@@ -152,7 +345,7 @@ With the service running (any daemon started without `-mode`), `sudo snitchd tri
 `-extend` go before the duration) and prints the deadline; `-extend` restarts the 60 minute
 cap from now. `snitchd status` shows one line per fact with stable keys (`daemon:`, `mode:`,
 `trial:`, `kept:`, `kill:`, `hook:`, `learning:`, `rules:`, `status:`, `dns:`, `owners:`,
-`version:`; exit 1 when the daemon is not running, 0 otherwise — including when the hook is
+`tunnels:`, `version:`; exit 1 when the daemon is not running, 0 otherwise — including when the hook is
 inactive). The
 `hook:` line follows `kill:` with the sentence from [Kernel hook](#kernel-hook), or
 `kernel hook inactive: connections are neither seen nor blocked; run as root to see whether a reboot is pending`

@@ -8,7 +8,17 @@ import "github.com/norandom/snitch/internal/jobs"
 
 // splitJobs are this spec's jobs, in the order the daemon runs them.
 func (d *daemon) splitJobs() []jobs.Job {
-	return d.ownerJobs()
+	return append(d.ownerJobs(), d.tunnelJobs()...)
+}
+
+// tunnelJobs is the tunnel classification's job (tunnelscan.go): wherever the API runs, since
+// the class is a fact of the API's events and rows; it starts the scans and interface reads off
+// the event pump. No API, no classification, no job.
+func (d *daemon) tunnelJobs() []jobs.Job {
+	if d.api.tunnel == nil {
+		return nil
+	}
+	return []jobs.Job{d.api.tunnel.job()}
 }
 
 // ownerJobs is the owner lookup (owners.go): one tick every 10 s wherever bytes can park (the

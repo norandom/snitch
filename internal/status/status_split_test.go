@@ -91,3 +91,37 @@ func TestReadKnowsTheOptionalOwnersKey(t *testing.T) {
 		t.Errorf("a record without version but with owners: %v, want an error naming version", err)
 	}
 }
+
+// tunnelsValue is the form the daemon writes for the tunnels key (desktop-split 5.3): the facts,
+// then a note and a problem, separated by tabs.
+const tunnelsValue = "carriers /usr/sbin/tailscaled; held tailscale0; interfaces tailscale0, wg0; holders capabilities present; " +
+	"scanned 2026-12-05T10:00:00Z\tnote: kernel WireGuard (wg0): not visible\t" +
+	"problem: tunnel list /etc/snitch/tunnels line 3 ignored: not a program name or a clean absolute path"
+
+// The tunnels key is optional and placed after owners, before version: the lines before it keep
+// their bytes, its tabs survive the round trip, and a record without it (an older daemon, or
+// one without the classification) is the record every earlier test pins.
+func TestRecordTunnelsAfterOwnersAndRoundTrips(t *testing.T) {
+	r := full
+	r.Owners, r.Tunnels = ownersLines[0], tunnelsValue
+	path := statusPath(t)
+	if err := Write(path, r); err != nil {
+		t.Fatal(err)
+	}
+	want := strings.Replace(fullBody, "version=", "owners="+ownersLines[0]+"\ntunnels="+tunnelsValue+"\nversion=", 1)
+	if b, err := os.ReadFile(path); err != nil || string(b) != want {
+		t.Fatalf("body\n%s\n%v\nwant\n%s", b, err, want)
+	}
+	if got, err := Read(path); err != nil || got != r {
+		t.Fatalf("round trip %+v, %v; want %+v", got, err, r)
+	}
+	if body := format(full); strings.Contains(body, "tunnels=") || body != fullBody {
+		t.Fatalf("a record without tunnels: %s", body)
+	}
+	v := contracttest.Panics(t, contract.Precondition, func() {
+		_ = Write("/mem/status", Record{Tunnels: "carriers none\nsecond line"})
+	})
+	if !strings.HasPrefix(v.Msg, "status:") {
+		t.Errorf("violation %q does not start with the package name", v.Msg)
+	}
+}

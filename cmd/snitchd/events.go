@@ -32,7 +32,8 @@ func (d *daemon) pump(ctx context.Context) error {
 }
 
 // onRecord names one event from the current snapshot, prints it, hands it to the API (emit
-// never blocks) and an uncovered connection to the learning sink. A record that does not
+// never blocks; the API's event alone gets the tunnel class, tunnelfacts.go) and an uncovered
+// connection to the learning sink. A record that does not
 // decode is counted and skipped; the first one is logged, the rest only counted.
 func (d *daemon) onRecord(raw []byte) {
 	e, err := decodeEvent(raw)
@@ -50,7 +51,7 @@ func (d *daemon) onRecord(raw []byte) {
 	exe := onceExe(exeOf)
 	fmt.Println(describe(&e, snap, exe, name))
 	if d.emit != nil {
-		d.emit(withTrace(toEvent(&e, snap, exe, time.Now(), fixed), &e, snap, exeOf))
+		d.emit(d.api.tunnel.mark(withTrace(toEvent(&e, snap, exe, time.Now(), fixed), &e, snap, exeOf), &e))
 	}
 	if e.Verdict == verdictAllowMonitor && d.sink != nil {
 		d.sink(observation(&e, snap, exe, time.Now(), name))

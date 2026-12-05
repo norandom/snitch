@@ -35,7 +35,8 @@ type entry struct {
 	name                     string
 	comm                     string // the process name of the most recent event that carries one
 	trace                    []TraceStep
-	traceCut                 bool // the trace of the most recent event that carries one, and whether it was cut
+	traceCut                 bool   // the trace of the most recent event that carries one, and whether it was cut
+	tunnel, tunnelVia        string // the tunnel class of the most recent event, ordinary ("") included
 	key                      Key
 	buckets                  window
 	allow, deny, bytes       uint64
@@ -98,8 +99,9 @@ func protoName(p uint8) string {
 func isDeny(verdict string) bool { return strings.HasPrefix(verdict, "deny") }
 
 // Observe records a decision. fresh is true when the key is new, the last event is at least
-// Dedupe old, or the verdict changed; a duplicate only updates counts and times (Req 2.2). The
-// row takes the event's name, process name and trace when the event carries them.
+// Dedupe old, or the verdict or the tunnel class changed; a duplicate only updates counts and
+// times (Req 2.2). The row takes the event's name, process name and trace when the event carries
+// them, and the event's tunnel class always: an ordinary event clears the mark of the one before.
 func (t *Table) Observe(e Event) (fresh bool) {
 	now := t.now()
 	t.mu.Lock()
@@ -109,7 +111,7 @@ func (t *Table) Observe(e Event) (fresh bool) {
 	if !known {
 		en = t.insert(k, now)
 	}
-	fresh = !known || now.Sub(en.lastEvent) >= t.Dedupe || en.verdict != e.Verdict
+	fresh = !known || now.Sub(en.lastEvent) >= t.Dedupe || en.differs(e)
 	if fresh {
 		en.lastEvent = now // the window counts from the last event that was sent (Req 2.2)
 	}
@@ -122,12 +124,18 @@ func (t *Table) Observe(e Event) (fresh bool) {
 	if len(e.Trace) > 0 {
 		en.trace, en.traceCut = e.Trace, e.TraceCut
 	}
+	en.tunnel, en.tunnelVia = e.Tunnel, e.TunnelVia
 	en.record(e.Verdict, now)
 	t.touch(en, now)
 	if e.Cookie != 0 {
 		t.bind(e.Cookie, en, now)
 	}
 	return fresh
+}
+
+// differs reports whether e changes the row's verdict or its tunnel class: either is news.
+func (en *entry) differs(e Event) bool {
+	return en.verdict != e.Verdict || en.tunnel != e.Tunnel || en.tunnelVia != e.TunnelVia
 }
 
 func (en *entry) record(verdict string, now time.Time) {
@@ -247,5 +255,5 @@ func (en *entry) view(now time.Time) Entry {
 		Protocol: protoName(en.key.Proto), AllowCount: en.allow, DenyCount: en.deny,
 		FirstSeen: stamp(en.first), LastSeen: stamp(en.lastActive), LastAllowed: stamp(en.lastAllowed),
 		LastBlocked: stamp(en.lastBlocked), BytesSent: en.bytes, Rate: en.buckets.rate(now), Verdict: en.verdict,
-		Origin: en.key.Origin, Comm: en.comm, Trace: en.trace, TraceCut: en.traceCut}
+		Origin: en.key.Origin, Comm: en.comm, Trace: en.trace, TraceCut: en.traceCut, Tunnel: en.tunnel, TunnelVia: en.tunnelVia}
 }

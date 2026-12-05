@@ -175,18 +175,18 @@ func TestOwnerJobsAreWiredWhereTheSweepRuns(t *testing.T) {
 		t.Fatalf("the owner lookup exists with byte counting on only: off %+v, on %+v", off.api.owners, on.api.owners)
 	}
 	equal(t, "loader calls with counting off", offLoads, 0)
-	equal(t, "owner jobs with counting off", len(off.splitJobs()), 0)
+	equal(t, "owner jobs with counting off", len(off.ownerJobs()), 0)
 	logged(t, offLogs)
 	// counting on: one loader call, its line, the lookup's job and the sweep's
 	equal(t, "loader calls with counting on", loads, 1)
-	equal(t, "owner jobs with counting on", len(on.splitJobs()), 1)
+	equal(t, "owner jobs with counting on", len(on.ownerJobs()), 1)
 	equal(t, "sweep jobs with counting on", len(on.sweepJobs()), 1)
 	logged(t, onLogs, "owners iterator unavailable: stub")
 	if extra := len(onJobs) - len(offJobs); extra != 2 {
 		t.Fatalf("a bounded run's list grows by the sweep's job and the owner's, got %d", extra)
 	}
-	if api := len(offJobs) - bare; api != 2 {
-		t.Fatalf("the API adds its listener's job and the operator file's, got %d", api)
+	if api := len(offJobs) - bare; api != 3 { // the tunnel classification's job is the API's too (jobs_split.go)
+		t.Fatalf("the API adds its listener's job, the operator file's and the tunnel job, got %d", api)
 	}
 }
 

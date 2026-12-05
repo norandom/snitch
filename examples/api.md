@@ -270,6 +270,51 @@ hook warning.
 "hook": {"state": "unknown", "reason": "kernel hook not checked: the kernel's LSM list could not be read"}
 ```
 
+`tunnels` reports what the daemon knows about tunnels (Req 7.1, 7.3), the facts behind the
+`tunnel` class of events and rows ([event](#event)). It comes last (after `hook`) and is absent
+on older daemons and on a daemon without the classification; what each fact means for an
+operator is in [`docs/daemon.md`](../docs/daemon.md#tunnels).
+
+* `carriers`: the executables recognised as tunnel carriers by the process scan in use, sorted;
+  `held`: the tun interfaces those carriers hold; `scanned`: when that scan started (RFC 3339),
+  `""` while none is in use. The scan runs every 10 s.
+* `interfaces`: the tunnel interfaces of the daemon's network namespace (layer-3 tun devices and
+  kernel WireGuard), from the last interface read; a flow whose route leaves through one is
+  `inner`. `wireguard` lists those that are kernel WireGuard and `note` says what snitch does not
+  see of them; both are absent without kernel WireGuard.
+* `holders`: `capabilities present` when the daemon has the capabilities the check of a tun
+  holder needs and Yama does not forbid it, otherwise `not checked: <why>; only listed programs
+  are carriers` (an unprivileged daemon, or Yama's `ptrace_scope` 3). The first says what the
+  daemon has, not that the check works: AppArmor or seccomp can still refuse it, which shows as
+  the problem below about a tun interface without a recognised holder.
+* `partial`: `true` when the newest scan stopped early (a time or size bound): carriers beyond
+  the cut are missing. `overBudget` and `slow` count route lookups since the daemon started that
+  the lookup budget refused, or that the pump cut short; each answered not inner.
+* `problems`: why the daemon knows less than it could, as observed by the newest scan and the
+  last interface read: the list file and its lines (by line number, never quoting the file),
+  the process table, the route watcher, a scan or read that has run longer than 10 s, a route
+  lookup that has run longer than 1 s, and a tun interface the scan in use found no holder for
+  (a container's VPN, a persistent device nobody holds, or a check the daemon's confinement
+  refuses all look alike; that holder's traffic counts as ordinary unless the holder is listed). A problem
+  about a listed program that is running comes and goes with that program.
+
+The three lists are present when empty. Every string is cleaned for display and cut to at most
+240 cells; each list shows at most 32 items, and the problems at most 32 and one more that counts
+the rest, including the items cut from the lists.
+
+```json
+"tunnels": {"carriers": ["/usr/sbin/tailscaled"], "held": ["tailscale0"], "interfaces": ["tailscale0"],
+            "holders": "capabilities present", "scanned": "2026-12-05T10:00:00Z"}
+```
+
+```json
+"tunnels": {"carriers": [], "held": [], "interfaces": ["tailscale0", "wg0"], "wireguard": ["wg0"],
+            "note": "kernel WireGuard (wg0): the kernel sends its encrypted transport itself, not through a program's socket call, so snitch's hooks are not expected to see, count or decide it; flows routed into it are marked inner",
+            "holders": "not checked: the daemon lacks CAP_SYS_PTRACE and CAP_NET_ADMIN; only listed programs are carriers",
+            "scanned": "2026-12-05T10:00:00Z",
+            "problems": ["tunnel list /etc/snitch/tunnels ignored: not owned by root"]}
+```
+
 ### rules
 
 The effective rules in file order, base first, overlay after it, each with the file it came
@@ -374,9 +419,9 @@ nobody could name). It has no path and no address, so it never collides with an 
 executable's entry, which carries its path, and it carries `origin: "unresolved"`. Clients
 show it as `unidentified`; the program value on the wire stays `unknown`.
 
-Four optional facts close an entry: `origin` and `comm` (Req 5.3), then the trace (Req 6.4). A
-row that needs none sends none, and they come after `verdict`, so every older field keeps its
-place:
+Six optional facts close an entry: `origin` and `comm` (Req 5.3), then the trace (Req 6.4), then
+the tunnel class (Req 7.1, 7.4). A row that needs none sends none, and they come after `verdict`,
+so every older field keeps its place:
 
 * `origin` marks a row whose bytes were booked without an event, because the daemon looked the
   socket's owner up instead of seeing it connect: `inbound` for a connection a peer opened
@@ -398,6 +443,16 @@ place:
   nearest first, and whether the kernel cut the chain at its depth. A row of bytes booked
   without an event, every row with an `origin`, sends none; an event without a trace does not
   erase the trace of the event before it, as with `comm`.
+* `tunnel` and `tunnelVia` are the class of the row's most recent event, exactly as that event
+  carried it ([event](#event)), and unlike `comm` and the trace an ordinary event clears them:
+  a row has the class its last event had. A program whose flows to one destination went through
+  an exit node and no longer do is ordinary from its first event after the switch; a carrier's
+  row seen before the daemon's first scan is ordinary until its first event after it. Bytes are
+  counted per socket and booked to the row of the socket's most recent event, and a row's bytes,
+  earlier ones included, count under the row's class. One socket can carry both: Tailscale sends
+  its encrypted packets to peers and its STUN probes to port 3478 from one UDP socket, so bytes of
+  either kind are booked to whichever of the two rows that socket's most recent event belongs to.
+  A row of bytes booked without an event (every row with an `origin`) carries no class.
 
 ```json
 {"program": "sshd", "path": "/usr/sbin/sshd", "addr": "", "port": 0, "protocol": "", "allowCount": 0, "denyCount": 0, "firstSeen": "2026-10-11T11:50:04Z", "lastSeen": "2026-10-11T11:59:58Z", "lastAllowed": "", "lastBlocked": "", "bytesSent": 4096, "rate": 0, "verdict": "", "origin": "inbound"}
@@ -405,6 +460,14 @@ place:
 
 ```json
 {"program": "unknown", "path": "", "addr": "10.1.2.3", "port": 443, "protocol": "tcp", "allowCount": 2, "denyCount": 0, "firstSeen": "2026-10-11T11:58:02Z", "lastSeen": "2026-10-11T12:00:01Z", "lastAllowed": "2026-10-11T12:00:01Z", "lastBlocked": "", "bytesSent": 0, "rate": 0, "verdict": "allow-monitor", "comm": "agent"}
+```
+
+```json
+{"program": "unknown", "path": "/usr/sbin/tailscaled", "addr": "203.0.113.9", "port": 41641, "protocol": "udp", "allowCount": 120, "denyCount": 0, "firstSeen": "2026-12-05T09:58:02Z", "lastSeen": "2026-12-05T10:00:01Z", "lastAllowed": "2026-12-05T10:00:01Z", "lastBlocked": "", "bytesSent": 1048576, "rate": 2048, "verdict": "allow-monitor", "comm": "tailscaled", "tunnel": "transport"}
+```
+
+```json
+{"program": "unknown", "path": "/usr/bin/curl", "addr": "100.100.1.2", "port": 443, "protocol": "tcp", "allowCount": 2, "denyCount": 0, "firstSeen": "2026-12-05T09:59:40Z", "lastSeen": "2026-12-05T10:00:02Z", "lastAllowed": "2026-12-05T10:00:02Z", "lastBlocked": "", "bytesSent": 8192, "rate": 0, "verdict": "allow-monitor", "comm": "curl", "tunnel": "inner", "tunnelVia": "tailscale0"}
 ```
 
 ```json
@@ -623,6 +686,31 @@ An event has no trace when the kernel could not capture it (the event is served 
 Req 6.6) or when the process has no ancestor to list: a process directly under init, as the
 main process of a system service is, has none, because the chain stops at init.
 
+Two more optional facts close an event, after the trace: its tunnel class (Req 7.1, 7.4). An
+ordinary flow sends neither.
+
+* `tunnel` is `transport` for a tunnel carrier's encrypted traffic to its peer (Tailscale,
+  WireGuard in user space, OpenVPN, or a program the operator lists), or `inner` for a flow whose
+  route leaves through a tunnel interface, which is the application's own traffic inside the
+  tunnel. A carrier's DNS, STUN, control plane and traffic to the local network are ordinary.
+* `tunnelVia` is the tunnel interface an `inner` flow's route leaves through; it comes with
+  every `inner` and never with `transport`. Show it beside the mark ("inner via tailscale0"):
+  `inner` says where the route leads, not that a tunnel daemon carries the traffic on.
+
+The daemon classifies each event after the kernel decided it: no rule, no verdict and no mode
+reads the class (Req 7.7), and a rule applies to transport as to any other connection. The
+class follows the route an unmarked socket would get, so it can be wrong for a socket bound to
+a device; what is and is not visible, and why, is in
+[`docs/daemon.md`](../docs/daemon.md#tunnels).
+
+```json
+{"type": "event", "id": 0, "time": "2026-12-05T10:00:01Z", "program": "unknown", "path": "/usr/sbin/tailscaled", "pid": 812, "ppid": 1, "comm": "tailscaled", "addr": "203.0.113.9", "port": 41641, "protocol": "udp", "verdict": "allow-monitor", "rule": null, "hook": "sendmsg", "cookie": 5121, "tunnel": "transport"}
+```
+
+```json
+{"type": "event", "id": 0, "time": "2026-12-05T10:00:02Z", "program": "unknown", "path": "/usr/bin/curl", "pid": 5301, "ppid": 5300, "comm": "curl", "addr": "100.100.1.2", "port": 443, "protocol": "tcp", "verdict": "allow-monitor", "rule": null, "hook": "connect", "cookie": 5122, "trace": [{"pid": 5300, "path": "/usr/bin/bash"}], "tunnel": "inner", "tunnelVia": "tailscale0"}
+```
+
 ```json
 {"type": "event", "id": 0, "time": "2026-10-11T12:00:07Z", "program": "unknown", "path": "/usr/bin/curl", "pid": 4121, "ppid": 4100, "comm": "curl", "addr": "203.0.113.7", "port": 443, "protocol": "tcp", "verdict": "deny-default", "rule": null, "hook": "connect", "cookie": 4242, "trace": [{"pid": 4100, "program": "npm", "path": "/usr/bin/node"}, {"pid": 3990, "path": "/usr/bin/bash"}, {"pid": 3801, "path": "/usr/bin/konsole"}]}
 ```
@@ -695,6 +783,7 @@ a field maps, the API keeps the name, so the TUI's views port field for field:
 | `viaExecutable` | `trace` | the process tree that started the connection, nearest first: an array of steps, each a `pid` with the ancestor's `program` and `path` when the daemon could name it; the example is under [event](#event) |
 | none | `traceCut` | `true` when the chain goes on above the last of the eight steps a trace holds; the example is under [event](#event) |
 | `remoteName` | `name` | optional; matched rule name, else the most recently learned name |
+| none | `tunnel`, `tunnelVia` | optional; the tunnel class of an event or a row (`transport` or `inner`) and the interface of an inner one; the examples are under [event](#event) |
 
 ## Limits and timing
 
@@ -705,7 +794,7 @@ a field maps, the API keeps the name, so the TUI's views port field for field:
 | queue per client | 1024 messages; what does not fit is dropped and reported with a `dropped` line |
 | write deadline | 5 s; a client slower than that is closed |
 | clients | 64; the 65th gets `too many clients` and is closed |
-| event dedupe | 10 s: the same key (program or path, address, port, protocol) with the same verdict is sent once per 10 s, counted every time; a verdict change is sent at once. The anchor is the last event sent, so a steady stream re-emits once per window |
+| event dedupe | 10 s: the same key (program or path, address, port, protocol) with the same verdict and the same tunnel class is sent once per 10 s, counted every time; a verdict change or a class change is sent at once. The anchor is the last event sent, so a steady stream re-emits once per window |
 | summary | every 2 s, only the rows that changed; the same pass refreshes the snapshot caches |
 | windows | `15m`, `30m`, `1h`, `24h`, `7d`, summed from minute buckets (up to 1 h) or hour buckets (beyond); bucket-aligned: the oldest partial bucket is excluded, so `15m` covers 14 to 15 minutes of wall time and `24h` 23 to 24 hours |
 | rate | bytes of the last 10 s divided by 10 |

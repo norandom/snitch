@@ -43,6 +43,8 @@ type apiState struct {
 	egressStats perCPULookup
 	// owners is the owner lookup over the table (owners.go); nil without owner lookups.
 	owners *ownerLookup
+	// tunnel is the tunnel class of events and rows (tunnelfacts.go); nil without the API.
+	tunnel *tunnelSide
 }
 
 // apiJobs is the one line daemon.go adds: nothing without -api; otherwise the listener (a
@@ -61,6 +63,7 @@ func (d *daemon) apiJobs(r *reloader) []jobs.Job {
 		kill: killOf(d.objs.Kill), rulesErr: r.rulesError, started: time.Now(),
 		egressStats: func(k uint32, out *[]uint64) error { return d.objs.SnitchStats.Lookup(k, out) }}
 	d.installAPI(a)
+	d.api.tunnel = newTunnels(d.log)
 	if d.counting { // wherever the sweep can park bytes, the parked cookies get an owner looked up
 		d.api.owners = d.attachOwners(d.api.table, a.started, loadOwners)
 	}
@@ -103,6 +106,7 @@ func (d *daemon) facts() api.Status {
 	s.Counters = countersStatus(a.egressCounters(), d.dns.counters())
 	s.Counters.Owners = a.ownersCounters()
 	s.Hook = hookStatus(d.hookNow())
+	s.Tunnels = a.tunnel.status()
 	return s
 }
 

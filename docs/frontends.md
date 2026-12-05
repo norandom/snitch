@@ -64,7 +64,11 @@ a front end shows no hook warning then. `counters.owners` is the daemon's socket
 lookups: available with its own totals `runs` and `bound`, or unavailable with a `reason` (the
 iterator could not be loaded; such a daemon still books parked bytes to the `unresolved` row
 after two lookups), and the egress counter `owner_miss` counts those bookings; a daemon without
-byte counting sends neither the section nor the count.
+byte counting sends neither the section nor the count. `tunnels` is what the daemon knows about
+tunnels: the recognised `carriers`, the tunnel `interfaces`, a `note` when kernel WireGuard is
+present, whether the daemon has the capabilities to check tun holders (`holders`: having them
+does not prove the check works), and its `problems`
+([the reference, `status`](../examples/api.md#status)).
 
 The tray asks for the state when a connection opens and every 5 s after, and it shows one
 state at a time, the first that holds of: daemon not running, kernel hook inactive, kill
@@ -86,8 +90,13 @@ port or protocol, and a program's `inbound` row and its `earlier` row are two ro
 `path` is empty as `unidentified`, with its `comm` when it has one: that is the
 `origin: "unresolved"` row and the row of an event whose executable the kernel could not
 determine. `trace` and `traceCut` are the process trace of the row's most recent event that
-carries one, as an event's ([below](#subscribe)). A daemon older than a fact does not send it,
-and a row that needs none sends none.
+carries one, as an event's ([below](#subscribe)). `tunnel` and `tunnelVia` are the tunnel class
+of the row's most recent event, an ordinary one included, so a row's class can change and its
+bytes go with it. A row is keyed by program, path and destination, not by the executable's
+identity, and a socket's bytes go to the row of its latest event: a process that reports the
+same path shares a carrier's row and its class, and one socket's transport and ordinary bytes
+can land on each other's rows ([the limits](daemon.md#limits)). A daemon older than a fact does not send it, and a row that needs none sends
+none.
 
 ## Subscribe
 
@@ -119,6 +128,14 @@ event without a trace sends neither: show nothing for it. That is not only a ker
 not capture the chain (the event is complete all the same): a process directly under init, as
 the main process of a system service is, has no ancestor above pid 1 to list, because the
 chain stops at init.
+
+An `event` line also carries its tunnel class as two optional facts, absent for an ordinary
+flow: `tunnel` is `transport` (a tunnel daemon's encrypted traffic to its peer: count it apart,
+or the tunnelled traffic counts twice) or `inner` (a flow whose route leaves through a tunnel
+interface), and `tunnelVia` names that interface beside every `inner`; show it ("inner via
+tailscale0"), since `inner` says where the route leads, not who carries the traffic on. The class
+changes no verdict: a rule applies to transport as to any other connection
+([the reference, `event`](../examples/api.md#event)).
 
 When the daemon is gone the connection ends; the tray reconnects on its own, waiting 1 s the
 first time and at most 30 s, and asks for the state again as soon as it is back.
@@ -454,9 +471,10 @@ exit 1
 
 Everything this guide names keeps its name, its type and its meaning within a major version:
 the five requests above with their fields; the `event` fields a question is built from
-(`program`, `path`, `addr`, `name`, `port`, `protocol`, `verdict`); the `event` facts `trace`
-and `traceCut`; the `state` line's fields; the `status` facts named under
-[Read the state](#read-the-state); the row facts `origin`, `comm`, `trace` and `traceCut`;
+(`program`, `path`, `addr`, `name`, `port`, `protocol`, `verdict`); the `event` facts `trace`,
+`traceCut`, `tunnel` and `tunnelVia`; the `state` line's fields; the `status` facts named under
+[Read the state](#read-the-state); the row facts `origin`, `comm`, `trace`, `traceCut`, `tunnel`
+and `tunnelVia`;
 the operator file's rules; and the seven verdicts with which of them ask.
 
 A new fact is always optional, and an absent fact means an older daemon: treat it as not

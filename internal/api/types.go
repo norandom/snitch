@@ -99,7 +99,19 @@ type Event struct {
 	// encoding; an event without a trace sends neither (Req 6.6).
 	Trace    []TraceStep `json:"trace,omitempty"`
 	TraceCut bool        `json:"traceCut,omitempty"`
+	// Tunnel is the event's tunnel class (TunnelTransport or TunnelInner), absent for an
+	// ordinary flow; TunnelVia is the tunnel interface an inner flow's route leaves through,
+	// sent with every inner mark. The daemon sets both after the kernel's verdict; no rule or
+	// verdict reads them (Req 7.7). They close the event, after the trace.
+	Tunnel    string `json:"tunnel,omitempty"`
+	TunnelVia string `json:"tunnelVia,omitempty"`
 }
+
+// The tunnel classes on an event and a row (Req 7.1, 7.4). An ordinary flow carries none.
+const (
+	TunnelTransport = "transport" // a tunnel carrier's encapsulated traffic to its peer
+	TunnelInner     = "inner"     // a flow whose route leaves through a tunnel interface
+)
 
 // RuleRef names the rule behind a verdict.
 type RuleRef struct {
@@ -134,9 +146,14 @@ type Entry struct {
 	Origin string `json:"origin,omitempty"`
 	Comm   string `json:"comm,omitempty"`
 	// Trace and TraceCut are the trace of the row's most recent event that carries one, as
-	// that event carried it (Req 6.4); they close the row.
+	// that event carried it (Req 6.4).
 	Trace    []TraceStep `json:"trace,omitempty"`
 	TraceCut bool        `json:"traceCut,omitempty"`
+	// Tunnel and TunnelVia are the class of the row's most recent event, as that event carried
+	// it, an ordinary one included: a row has the class its last event had, so all of the row's
+	// bytes count under it. A row no event made carries none. They close the row.
+	Tunnel    string `json:"tunnel,omitempty"`
+	TunnelVia string `json:"tunnelVia,omitempty"`
 }
 
 // Summary carries the entries changed since the last one ("summary", id 0).
@@ -186,6 +203,27 @@ type Status struct {
 	// Hook is absent on daemons older than this version (nil means not reported); it comes
 	// after Counters so every field above keeps its name, type, meaning and place.
 	Hook *HookStatus `json:"hook,omitempty"`
+	// Tunnels is absent on daemons older than this version and on a daemon without the tunnel
+	// classification; it comes after Hook so every field above keeps its place.
+	Tunnels *TunnelStatus `json:"tunnels,omitempty"`
+}
+
+// TunnelStatus is what the daemon knows about tunnels (Req 7.1, 7.3). Carriers, Held and
+// Scanned are of the process scan the classification uses; Partial and Problems are the newest
+// scan's and the route side's observations: a problem that names a running program comes and
+// goes with that program. Every string is cleaned for display and the lists are bounded.
+type TunnelStatus struct {
+	Carriers   []string `json:"carriers"`             // executables recognised as tunnel carriers
+	Held       []string `json:"held"`                 // the tun interfaces those carriers hold
+	Interfaces []string `json:"interfaces"`           // tunnel interfaces: a flow routed into one is inner
+	WireGuard  []string `json:"wireguard,omitempty"`  // those interfaces that are kernel WireGuard
+	Note       string   `json:"note,omitempty"`       // what snitch cannot see of kernel WireGuard
+	Holders    string   `json:"holders"`              // "capabilities present", or why no tun holder is recognised
+	Scanned    string   `json:"scanned"`              // RFC 3339 start of the scan in use; "" for none
+	Partial    bool     `json:"partial,omitempty"`    // the newest scan stopped early
+	OverBudget uint64   `json:"overBudget,omitempty"` // route lookups over the budget since start: not inner
+	Slow       uint64   `json:"slow,omitempty"`       // route lookups the pump cut short or refused: not inner
+	Problems   []string `json:"problems,omitempty"`
 }
 
 // Hook states reported in HookStatus.State.
