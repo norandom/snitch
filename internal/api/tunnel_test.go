@@ -1,6 +1,7 @@
 package api
 
 import (
+	"fmt"
 	"go/ast"
 	"go/parser"
 	"go/token"
@@ -156,7 +157,9 @@ func classReaders(t *testing.T) []string {
 	return out
 }
 
-// packageFuncs is every function declaration of the package's non-test files, by file:name.
+// packageFuncs is every function declaration of the package's non-test files, by file:name. Two
+// declarations of one key (methods of two types with one name, in one file) fail the test: the map
+// would keep one of them, and the other could read the class unseen.
 func packageFuncs(t *testing.T) map[string]*ast.FuncDecl {
 	t.Helper()
 	files, err := filepath.Glob("*.go")
@@ -172,13 +175,44 @@ func packageFuncs(t *testing.T) map[string]*ast.FuncDecl {
 		if err != nil {
 			t.Fatal(err)
 		}
-		for _, d := range f.Decls {
-			if decl, ok := d.(*ast.FuncDecl); ok {
-				out[name+":"+decl.Name.Name] = decl
-			}
+		if err := addFuncs(out, name, f); err != nil {
+			t.Fatal(err)
 		}
 	}
 	return out
+}
+
+// addFuncs adds the function declarations of the file name to out by file:name; a key that is
+// already there is an error.
+func addFuncs(out map[string]*ast.FuncDecl, name string, f *ast.File) error {
+	for _, d := range f.Decls {
+		decl, ok := d.(*ast.FuncDecl)
+		if !ok {
+			continue
+		}
+		key := name + ":" + decl.Name.Name
+		if _, dup := out[key]; dup {
+			return fmt.Errorf("%s declares two functions of one name (methods of two types?): rename one, so this guard sees both", key)
+		}
+		out[key] = decl
+	}
+	return nil
+}
+
+// Two methods of one name in one file are refused, whichever of them reads the class.
+func TestTwoFunctionsOfOneKeyAreRefused(t *testing.T) {
+	for _, src := range []string{
+		"package api\nfunc (a) peek(e Event) bool { return e.Tunnel != \"\" }\nfunc (b) peek(Event) bool { return false }\n",
+		"package api\nfunc (a) peek(Event) bool { return false }\nfunc (b) peek(e Event) bool { return e.Tunnel != \"\" }\n",
+	} {
+		f, err := parser.ParseFile(token.NewFileSet(), "plant.go", src, 0)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := addFuncs(map[string]*ast.FuncDecl{}, "plant.go", f); err == nil || !strings.Contains(err.Error(), "plant.go:peek") {
+			t.Errorf("two methods peek: %v, want the key refused", err)
+		}
+	}
 }
 
 // readsClass reports whether fn's body names a class field or calls a known reader.
