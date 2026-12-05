@@ -16,7 +16,8 @@
 #                `capabilities present`, and no problem other than the list file's own. Passes on
 #                a host with no tunnel at all (carriers none, interfaces none).
 #            T3  a synthetic tunnel the step makes itself: a python3 helper (root) opens
-#                /dev/net/tun, creates the non-persistent interface snitcht<pid> with the address
+#                /dev/net/tun, creates a non-persistent interface snitcht<n> (the kernel picks n,
+#                a free number; the helper reads the name back) with the address
 #                198.51.100.1/32 and the route 198.51.100.0/24 into it, and holds it, sending
 #                nothing. The daemon knows a carrier only after a process scan (every 10 s; until
 #                then the holder's flows are classed by their route alone, docs/daemon.md
@@ -37,7 +38,8 @@
 #            T6  after the helper ended: the device it made and every route of 198.51.100.0/24
 #                gone.
 #            The last line is `RESULT tunnel-check PASS|FAIL`, with the failed check ids and every
-#            skipped part and its reason in brackets.
+#            skipped or not asserted part and its reason in brackets; an interrupt (INT, TERM, HUP)
+#            or an abort ends the phase with that line too (FAIL, saying so).
 #   stop     the backstop root-checks.sh's trap calls: ends what run started (each process by
 #            pid, executable, uid and start time), removes the device only if this run made it
 #            and it is still that device (same name and interface index), removes the state
@@ -60,8 +62,10 @@
 # before it comes up. The device is not persistent: the kernel removes it with its address and its
 # routes when the helper's descriptor closes, which happens when the helper ends for any reason
 # (SIGTERM from the trap, the death of its parent through PR_SET_PDEATHSIG, its own lifetime of
-# 300 s, a crash). The helper refuses a name that exists already, and a persistent device it would
-# attach to instead of creating: nothing that was there before is touched. The flows: UDP connects
+# 300 s, a crash). The helper asks the kernel for a new device under the pattern snitcht%d, which
+# never attaches to an existing device, and refuses a persistent one should it ever get one: nothing
+# that was there before is touched, and only the device the helper reported creating (name and
+# interface index) is ever deleted by this script. The flows: UDP connects
 # send no packet; the helper's UDP to 198.51.100.7:41641 is bound to its own device
 # (SO_BINDTODEVICE), so those packets cannot leave through any other interface. The daemon runs in
 # monitor mode: it decides nothing about these flows that a verdict could enforce.
@@ -145,15 +149,17 @@ skipped() { # skipped <part> <why>: a skip line, kept for the RESULT line
   echo "  skip  $1: $2"
   record "skip $1: $2"
 }
-result_line() { # result_line <name>: the last line, with what failed and what was skipped
-  local fails skips extra=""
+result_done=0
+result_line() { # result_line <name> [why]: the last line, with why it ended early, what failed and what was skipped
+  local fails skips extra="${2:+$2; }"
+  result_done=1
   fails=$(sed -n 's/^fail //p' "$resfile" 2>/dev/null | sort -u | paste -sd, - || true)
   skips=$(sed -n 's/^skip //p' "$resfile" 2>/dev/null | paste -sd';' - | sed 's/;/; /g' || true)
   if [ "$failed" -eq 0 ]; then
     [ -z "$skips" ] || extra=" (skipped: $skips)"
     echo "RESULT $1 PASS$extra"
   else
-    extra="failed: ${fails:-$failed checks}"
+    extra="${extra}failed: ${fails:-none of the checks that ran}"
     [ -z "$skips" ] || extra="$extra; skipped: $skips"
     echo "RESULT $1 FAIL ($extra)"
   fi
@@ -226,29 +232,21 @@ def run_ip(*args):
         raise RuntimeError("ip %s: %s" % (" ".join(args), (r.stderr or r.stdout).strip()))
 
 
-def exists(name):
-    try:
-        socket.if_nametoindex(name)   # netlink's view of this network namespace, as `ip` has it
-        return True
-    except OSError:
-        return False
-
-
-def create(name):
-    # The device, created by this process or not at all: a name that exists is refused before, and
-    # a persistent device TUNSETIFF attached to instead of creating is refused after (and left).
-    if exists(name):
-        say("error: an interface %s exists already; it is not this step's and nothing of it is touched" % name)
-        return None
+def create(pattern):
+    # The device, created by this process: TUNSETIFF with a name pattern (`snitcht%d`) makes the
+    # kernel allocate a new device under a free name, never attach to an existing one (no device is
+    # named with a literal %d); the name is read back. A second guard: a persistent device would
+    # be someone else's, and it is refused (detached, nothing of it changed) if one ever came back.
     fd = os.open("/dev/net/tun", os.O_RDWR | os.O_CLOEXEC)
-    fcntl.ioctl(fd, TUNSETIFF, struct.pack("16sH22x", name.encode(), IFF_TUN | IFF_NO_PI))
-    flags = struct.unpack("16sH22x", fcntl.ioctl(fd, TUNGETIFF, bytes(40)))[1]
+    fcntl.ioctl(fd, TUNSETIFF, struct.pack("16sH22x", pattern.encode(), IFF_TUN | IFF_NO_PI))
+    raw, flags = struct.unpack("16sH22x", fcntl.ioctl(fd, TUNGETIFF, bytes(40)))
+    name = raw.split(b"\0", 1)[0].decode()
     if flags & IFF_PERSIST:
         os.close(fd)
-        say("error: %s is a persistent device that appeared meanwhile; detached, it is not this step's and nothing of it is touched" % name)
-        return None
+        say("error: %s is a persistent device, not one this step created; detached, nothing of it is touched" % name)
+        return None, name
     say("created %s ifindex %d" % (name, socket.if_nametoindex(name)))
-    return fd
+    return fd, name
 
 
 def drain(fd):
@@ -269,8 +267,7 @@ def helper(life, addr, port):
     go = []
     signal.signal(signal.SIGUSR1, lambda *_: go.append(time.monotonic()))
     bounded(life)
-    name = "snitcht%d" % os.getpid()
-    fd = create(name)
+    fd, name = create("snitcht%d")
     if fd is None:
         return 1
     rounds = sent = read = 0
@@ -757,6 +754,7 @@ class Checks:
                   "T3.5 then does not exercise the synthetic device (T3.2 to T3.4 still do: the helper's class follows its pid, and its sends are bound to its device)"
                   % (dest(f.get("inner", "-:0"))[0], f.get("inner_route"), f.get("iface"),
                      "inner via it is expected" if via else "it is no tunnel interface, so no mark is expected"))
+            self.record("skip T3.5 on %s: not exercised, the kernel routes %s through %s" % (f.get("iface"), dest(f.get("inner", "-:0"))[0], f.get("inner_route")))
         if via:
             ok = bool(ev) and all(e.get("tunnel") == "inner" and e.get("tunnelVia") == via for _, e in ev)
         else:
@@ -856,6 +854,7 @@ class Checks:
         peers = [e for e in mine if carried(e)]
         if not peers:
             print("  info  T4.3 tailscaled sent nothing classed as transport while the subscription ran (an idle tailnet, or peers reached through DERP only): not asserted")
+            self.record("skip T4.3: not asserted, tailscaled sent nothing classed as transport")
         else:
             self.verdict(all(e.get("tunnel") == "transport" and not e.get("tunnelVia") for e in peers), "T4.3 tailscaled's flows to peer endpoints are transport",
                          "%d event(s): %s; to %s" % (len(peers), runs(peers), ", ".join(sorted({"%s:%s %s" % (e.get("addr"), e.get("port"), e.get("protocol")) for e in peers}))[:300]))
@@ -868,6 +867,7 @@ class Checks:
                          "%s; marked: %s" % (counted, ", ".join("%s:%s %s %s" % (e.get("addr"), e.get("port"), e.get("protocol"), e.get("tunnel")) for e in marked) or "none"))
         else:
             print("  info  T4.4 tailscaled sent nothing to port 53, port 3478 or over TCP while the subscription ran: not asserted")
+            self.record("skip T4.4: not asserted, tailscaled sent nothing to port 53, port 3478 or over TCP")
 
     def t6(self):
         f = self.facts
@@ -980,20 +980,38 @@ pid_file() {
   return 0
 }
 
+# ended <name> <exit status>: on the way out of a phase that did not reach its RESULT line (an
+# interrupt or an abort), the line saying so: every outcome ends in exactly one RESULT line
+ended() {
+  local why
+  [ "$result_done" -eq 0 ] || return 0
+  case $2 in
+    129) why="ended by SIGHUP (the session went away)" ;; 130) why="interrupted (SIGINT)" ;;
+    143) why="ended by SIGTERM" ;; *) why="aborted with exit $2" ;;
+  esac
+  failed=$((failed + 1))
+  result_line "$1" "$why"
+}
+
 # -- T1: the root test, run as root with the toolchain the DNS root tests use (dns-progtest.sh)
 mpid="" mon=""
 gotest_cleanup() {
+  local rc=$1
+  trap '' INT TERM HUP
+  set +e   # a cleanup step that fails must not end the cleanup (errexit would, before the RESULT line)
   [ -z "$mpid" ] || { kill "$mpid" 2>/dev/null; wait "$mpid" 2>/dev/null; }
   [ -z "$mon" ] || rm -f "$mon"
+  ended tunnel-root-test "$rc"
   [ -z "$resfile" ] || rm -f "$resfile"
 }
 
 phase_gotest() {
   local repo out grc=0 made deleted left before after
   repo=$(cd "$here/.." && pwd)
-  trap 'set +e; gotest_cleanup' EXIT
+  trap 'gotest_cleanup $?' EXIT
   trap 'exit 130' INT
   trap 'exit 143' TERM
+  trap 'exit 129' HUP
   mon=$(mktemp) resfile=$(mktemp)
   echo "== tunnel root test as root: go test -tags root -count=1 -v -run SameNetns ./internal/tunnel (desktop-split 5.1)"
   echo "   go $(command -v go || echo 'not found') ($(go version 2>/dev/null || true)); tree $repo"
@@ -1038,7 +1056,8 @@ teardown() {
   end "$(fact_of client_pid)" "$(fact_of client_exe)" "$uid" "$(fact_of client_start)"
   [ -z "$client_sudo" ] || { kill "$client_sudo" 2>/dev/null || true; wait "$client_sudo" 2>/dev/null || true; }
   if [ -n "$(fact_of helper_pid)" ]; then
-    end "$(fact_of helper_pid)" "$(fact_of helper_exe)" 0 "$(fact_of helper_start)"
+    end "$(fact_of helper_pid)" "$(fact_of helper_exe || true)" 0 "$(fact_of helper_start)"
+    [ -n "$(fact_of helper_exe)" ] || end "$(fact_of helper_pid)" "$(fact_of client_exe)" 0 "$(fact_of helper_start)"
     [ -z "$helper_pid" ] || wait "$helper_pid" 2>/dev/null || true
     note "helper: $(grep -E '^(end|error)' "$dir/helper.log" 2>/dev/null | tail -n 2 | tr '\n' ' ')"
   fi
@@ -1083,10 +1102,13 @@ remove_dir() { # only a directory run marked as its own
 }
 
 cleanup_run() {
+  local rc=$1
+  trap '' INT TERM HUP
   set +e
   if [ "$fg_pid" -ne 0 ]; then kill "$fg_pid" 2>/dev/null; wait "$fg_pid" 2>/dev/null; fi
   teardown
   stop_follow
+  ended tunnel-check "$rc"
   remove_dir
 }
 
@@ -1105,21 +1127,23 @@ synthetic() { # T3.0: the helper's device, address and route; the facts the chec
   helper_pid=$!
   fact helper_pid "$helper_pid"
   fact helper_start "$(starttime "$helper_pid")"
-  fact helper_exe "$(readlink "/proc/$helper_pid/exe" 2>/dev/null || realpath "$(command -v python3)")"
   until line=$(grep -E '^(ready|error)' "$dir/helper.log" 2>/dev/null); do
     if [ "$n" -ge 50 ] || ! kill -0 "$helper_pid" 2>/dev/null; then break; fi
     sleep 0.1; n=$((n + 1))
   done
-  # The device is this run's only once the helper said it created it (name and interface index).
+  # The device is this run's only once the helper said it created it: the name the kernel gave it
+  # and its interface index, both from the helper's own line.
   if line=$(grep -E '^created snitcht[0-9]+ ifindex [0-9]+$' "$dir/helper.log" 2>/dev/null); then
     # shellcheck disable=SC2086  # "created <name> ifindex <n>": four words, split on purpose
     set -- $line
-    [ "$2" = "snitcht$helper_pid" ] && { fact made yes; fact iface "$2"; fact ifindex "$4"; }
+    fact made yes; fact iface "$2"; fact ifindex "$4"
   fi
-  if ! grep -qx "ready snitcht$helper_pid: holding it, no flow until the step says go" "$dir/helper.log"; then
+  if [ "$(fact_of made)" != yes ] || ! grep -qx "ready $(fact_of iface): holding it, no flow until the step says go" "$dir/helper.log"; then
     note "helper: $(tail -c 400 "$dir/helper.log" 2>/dev/null)"
     return 1
   fi
+  # read once the helper runs python3 for sure (right after the fork it can still be the shell)
+  fact helper_exe "$(readlink "/proc/$helper_pid/exe" 2>/dev/null || true)"
   fact inner_route "$(pyrun route "${inner%:*}")"
   fact transport_route "$(pyrun route "${transport%:*}")"
   note "helper python3 ($(fact_of helper_exe)) pid $helper_pid made $(fact_of iface) (ifindex $(fact_of ifindex)): $(ip -o address show dev "$(fact_of iface)" | awk '{print $4}' | tr '\n' ' ')"
@@ -1179,9 +1203,10 @@ phase_run() {
   echo "== tunnel-check as root; the API read as $user through $sock; the synthetic tunnel in $doc_net"
   { [ -d "$dir" ] && [ ! -L "$dir" ] && [ "$(stat -c %u "$dir")" = 0 ] && [ -z "$(ls -A "$dir")" ]; } || { echo "-d: $dir is not an empty directory of root's" >&2; exit 2; }
   for tool in python3 ip sudo timeout; do command -v "$tool" >/dev/null 2>&1 || { echo "$tool is needed" >&2; exit 2; }; done
-  trap cleanup_run EXIT
+  trap 'cleanup_run $?' EXIT
   trap 'exit 130' INT
   trap 'exit 143' TERM
+  trap 'exit 129' HUP
   echo "run $$" >"$dir/$marker"
   resfile=$dir/result
   chmod 0755 "$dir"

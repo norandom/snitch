@@ -1,5 +1,5 @@
 link lo
 link ens18
 link docker0
-link snitcht4321
-route 198.51.100.0/24 dev snitcht4321 scope link 
+link snitcht3
+route 198.51.100.0/24 dev snitcht3 scope link 
