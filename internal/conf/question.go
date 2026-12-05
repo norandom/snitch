@@ -4,7 +4,9 @@
 // "later") stays quiet; charset, auto or ascii. A key the file leaves out keeps its default;
 // terminal has none.
 //
-// A problem in one of these four keys does not fail Load: the key keeps its default (terminal
+// A problem in one of these four keys does not fail Load when its value is one TOML can
+// represent (a value TOML itself rejects, such as an integer beyond 64 bits or an impossible
+// date, fails Load as invalid TOML, whatever its key): the key keeps its default (terminal
 // stays unset) and the problem is recorded for Config.Problem, so that a verb refuses on the
 // keys it uses and on no others. Before these keys were read they were ignored, and the
 // retired client's file (terminal as a string, periods such as 1d or 30s) must not stop the
@@ -64,7 +66,7 @@ const (
 // refuses on it, showing the error. `snitch watch` given -terminal on its command line does not
 // consult the configured terminal at all; without -terminal, a terminal with a Problem is the
 // cannot-start case of requirement 4.10, the same path as an unset terminal, with the Problem
-// as the reason shown. The terminal UI, egress and default ignore these Problems entirely.
+// as the reason shown. The terminal UI, egress and default need not refuse on these Problems.
 // Asking about any other key is a programming error.
 func (c Config) Problem(k QuestionKey) error {
 	contract.Require(k == KeyTerminal || k == KeyTemporary || k == KeySnooze || k == KeyCharset,
