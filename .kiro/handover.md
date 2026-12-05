@@ -3,6 +3,18 @@
 A clear handover for whoever continues. Read this section top to bottom; the sections below
 it are the earlier handovers, kept for their records.
 
+## 00. Update 2026-12-05 (read first)
+
+`v1.3.0` was tagged on 2026-11-29 (d51ef9b). Since then increment 5 of `desktop-split`
+(tunnel transport counted apart, tasks 5.1 to 5.4) is implemented, reviewed and pushed:
+`internal/tunnel` (carriers, routes), the daemon's marks and `tunnels:` status, the clients'
+counting and marks, and the tray's question rule. 23 of 52 sub-tasks are ticked. The notes
+at the end of `tasks.md` hold the wire format, every limit, the operator's ruling on the
+question rule, the pending root runs and the queued follow-ups. Git rule from the operator
+(2026-12-05): no branches or worktrees; commit into `main` and push; releases are tags.
+Nothing of increment 5 has run against a real tunnel or as real root yet. Next: the
+operator's root runs, then increment 4 or 6 (6 needs the decision named in the notes).
+
 ## 0. Update, later on 2026-11-29 (read before the sections below)
 
 Sections 3 and 4 below are done: the owners iterator is fixed (956a244, diagnostics 096ec6e),

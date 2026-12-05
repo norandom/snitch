@@ -397,7 +397,7 @@ Rules for this spec:
   - _Boundary: docs/hyprland.md, docs/tui.md, docs/frontends.md, README.md_
   - _Requirements: 3.3, 3.5, 11.5_
 
-- [ ] 5. Increment 5: tunnel transport
+- [x] 5. Increment 5: tunnel transport
 - [x] 5.1 Recognising tunnel carriers
   - The package's state, classification and facts, with the real process-table reader
     written here behind an injected seam: a program holding
@@ -428,7 +428,7 @@ Rules for this spec:
     new line
   - _Boundary: cmd/snitchd/tunnelfacts.go, cmd/snitchd/events.go, cmd/snitchd/apievent.go, cmd/snitchd/api.go, cmd/snitchd/jobs_split.go, cmd/snitchd/follow.go, cmd/snitchd/ctl_status.go, internal/status/status.go, internal/status/status_split_test.go, internal/api/types.go, internal/api/table.go, examples/api.md, docs/daemon.md, docs/frontends.md (fact line)_
   - _Requirements: 7.1, 7.3, 7.7_
-- [ ] 5.4 Counting once in the clients
+- [x] 5.4 Counting once in the clients
   - Totals and the egress graph exclude transport by default and the key `v` includes it
     (`T` is the trial key and `t` the window key; neither is touched); the
     overview lists transport marked as such and marks inner flows; no question is asked about
@@ -1117,3 +1117,38 @@ Rules for this spec:
   event to a public address has `"tunnel":"transport"`; after `tailscale netcheck` its
   events to port 3478, port 53 and TCP 443 carry no `tunnel` key; verdict fields unchanged;
   `event_lost` unchanged. The step for `scripts/root-checks.sh` is not written.
+- 5.4 (2026-12-05, a4fb637; three rounds, one reviewer; the lint set green on the commit).
+  Outside the listed boundary, each approved: `internal/table/egress.go` (`Flow.Transport`
+  and a sort tie-break), `internal/tui/overview.go` (the marker slot passed into
+  `renderTableRow`, `tunnelPane`; 298 lines), `internal/tui/graph.go` (four one-line edits),
+  `docs/tray.md`, `docs/frontends.md`, a test in `internal/tray`. Only the egress graph's
+  numbers change with `v` (heading bytes and program count, sources, order, top ten, bars,
+  rates, "+ N more", all from `table.Counted`); the overview's header has no byte totals and
+  lists every row either way. Default: transport is not in the graph and the heading's third
+  line reads `tunnel transport left out: 44K from tailscaled   v: include` (names when they
+  fit, else a count; blank when the window holds no transport). With `v` each program's
+  transport is its own source, `[transport]` or `[T]`. Round 1 was REJECTED for the same
+  defect as 3.3: a mark cut the address at 80 columns (two peers rendered identically). As
+  built: a row carries `[transport]` / `[via <if>]` / `[inner]` only when title and mark fit
+  whole; otherwise an address row shows `T` or `I` in its empty arrow slot and other rows no
+  mark; the pane names the class where it fits whole (remote line, traffic line, a free
+  seventh line, else the mode line as `tunnel inner via tailscale0`) and cuts no line.
+  Against a daemon without classes the screens are unchanged and `v` only sets a notice.
+  QUESTION RULE, the OPERATOR'S RULING of 2026-12-05 (it reverses the controller decision
+  recorded in the 5.3 note and follows design.md): `ask.From` skips an event whose class is
+  exactly `transport` and whose verdict is `allow-monitor`; `deny-default` transport asks
+  as ordinary in both scopes; inner, unknown and absent classes and rule-decided events are
+  unchanged. The cost, stated in `docs/tray.md` and `docs/frontends.md`: connections a
+  local program gets labelled transport through a documented limit raise no question in
+  monitor mode; they stay listed and marked. The tray is the only caller of `ask.From`.
+  Seen in a pseudo-terminal against a stand-in daemon at 80x24; NOT against a real tunnel.
+  Left for the operator: the letter `I` can read like a tree line beside `│` in some fonts.
+- INCREMENT 5 CLOSED 2026-12-05 (5.1 to 5.4). Waiting on the operator, none ticked off:
+  the root test of 5.1 (`sudo env "PATH=$PATH" go test -tags root -count=1 -v -run
+  SameNetns ./internal/tunnel`), the 5.3 root step (needs tailscaled logged in to a tailnet
+  on the dev VM; not written into `scripts/root-checks.sh`), and a look at a real tunnel in
+  the terminal UI. Follow-ups queued: the executable's identity in the API row key (the
+  shared-row forgery); `internal/tunnel` resolving path entries once per list load and
+  sorting problems by line number; the api guard keying functions by receiver; the
+  load-sensitive `internal/api` `TestEmitNeverBlocks`. Decision before increment 6: inner
+  must not replace a destination's location (6.2), or the map is empty with an exit node.
