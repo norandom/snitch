@@ -187,6 +187,7 @@ func FuzzLoad_conf(f *testing.F) {
 		"",
 		"periods = [\"15m\", \"1h\"]\nsince = \"15m\"\nprotect = []\nresort = [10, 20]\ntrial = \"10m\"\n",
 		"temporary = \"15m\"\nsnooze = \"10m\"\nsession = \"/usr/bin/start-hyprland\"\nterminal = \"foot\"\n",
+		"terminal = [\"foot\", \"--app-id=snitch-ask\", \"-e\"]\ntemporary = \"1h\"\nsnooze = \"1d\"\ncharset = \"ascii\"\n",
 		"periods = [\"5m\"]\n",
 		"since = \"invalid\"\n",
 		"trial = \"0s\"\n",

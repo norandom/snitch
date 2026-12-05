@@ -2,8 +2,8 @@
 // at most MaxWaiting wait, the oldest first (5.5); an offer for a key that is open, waiting or
 // snoozed is ignored, and a settled question snoozes its key for the queue's snooze period
 // unless the answer failed to reach the daemon (5.4). The zero Queue, the tray's, snoozes for
-// 10 minutes; NewQueue takes the period the watcher reads from the user configuration (4.5). The counts of waiting and dropped questions are what the
-// open notification shows (5.6).
+// 10 minutes; NewQueue takes the period the watcher reads from the user configuration (4.5).
+// The counts of waiting and dropped questions are what the open notification shows (5.6).
 //
 // Every method returns a new Queue and builds new slices and maps for what it changes, so an
 // older value the caller still holds never sees a later change (copy on write).
@@ -95,7 +95,8 @@ func (q Queue) Open() (Question, bool) {
 }
 
 // Settle closes the open question. Answered and Unanswered snooze its key until now plus the
-// queue's snooze period; Failed does not. Settling without an open question is a programming error of the tray.
+// queue's snooze period; Failed does not. Settling without an open question is a programming
+// error of the tray.
 func (q Queue) Settle(o Outcome, now time.Time) Queue {
 	contract.Require(q.hasOpen, "ask.Queue.Settle: no open question")
 	contract.Require(o >= Answered && o <= Failed, "ask.Queue.Settle: unknown outcome")

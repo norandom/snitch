@@ -1,6 +1,7 @@
 // Package conf loads and validates ~/.config/snitch/config.toml (requirements 3.1, 6.5,
 // 11.1–11.7, and 4.5 of desktop-split for the question's keys in question.go). It supplies the
-// Python client's defaults when the file is absent, ignores unknown keys, keeps hypr-rdp and
+// Python client's defaults when the file is absent, ignores unknown keys, records a refused
+// question key for Config.Problem instead of failing (question.go), keeps hypr-rdp and
 // sshd in Protect regardless of file contents, bounds trial durations and time windows to what
 // the daemon accepts, and refuses a file larger than maxConfigBytes before decoding it.
 //
@@ -47,10 +48,14 @@ type Config struct {
 	Resort  []time.Duration // activity re-sort intervals; default 10s, 20s
 	Trial   time.Duration   // default-deny trial duration, bounded to 1m..1h
 
-	Terminal  []string      // the question's terminal command; nil when unset (question.go)
+	// The question's keys (question.go): a refused value keeps the default and is recorded
+	// for Problem instead of failing Load.
+	Terminal  []string      // the question's terminal command; nil when unset or refused
 	Temporary time.Duration // how long a temporary answer applies; 1m..24h, default 15m
-	Snooze    time.Duration // how long a question closed with "later" is quiet; 1m..24h, default 10m
+	Snooze    time.Duration // how long a settled question (answered or later) is quiet; default 10m
 	Charset   Charset       // auto (default) or ascii
+
+	problems map[QuestionKey]error // the refused question keys; nil when none
 }
 
 type rawConfig struct {
@@ -60,10 +65,11 @@ type rawConfig struct {
 	Resort  *[]int64  `toml:"resort"`
 	Trial   *string   `toml:"trial"`
 
-	Terminal  *[]string `toml:"terminal"`
-	Temporary *string   `toml:"temporary"`
-	Snooze    *string   `toml:"snooze"`
-	Charset   *string   `toml:"charset"`
+	// Untyped, so a value of the wrong type is a problem of its key, not a failed decode.
+	Terminal  any `toml:"terminal"`
+	Temporary any `toml:"temporary"`
+	Snooze    any `toml:"snooze"`
+	Charset   any `toml:"charset"`
 }
 
 // Default returns the built-in configuration used when config.toml does not exist.
@@ -82,8 +88,9 @@ func Default() Config {
 }
 
 // Load reads and validates config.toml through read, returning Default when read reports
-// os.ErrNotExist. Unknown keys (session among them) are ignored; errors name config.toml, the
-// offending key, and (for windows) the five served ones.
+// os.ErrNotExist. Unknown keys (session among them) are ignored; a refused question key keeps
+// its default and is recorded for Problem; other errors name config.toml, the offending key,
+// and (for windows) the five served ones.
 func Load(read func() ([]byte, error)) (Config, error) {
 	contract.Require(read != nil, "conf.Load: nil reader")
 	src, err := read()
@@ -132,9 +139,7 @@ func buildConfig(raw rawConfig) (Config, error) {
 	if cfg.Trial, err = parseTrial(raw.Trial, cfg.Trial); err != nil {
 		return Config{}, err
 	}
-	if err := parseQuestion(raw, &cfg); err != nil {
-		return Config{}, err
-	}
+	parseQuestion(raw, &cfg)
 	return cfg, nil
 }
 

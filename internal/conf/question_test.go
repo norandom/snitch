@@ -84,46 +84,49 @@ func TestQuestionTerminalUnset(t *testing.T) {
 }
 
 func TestQuestionTerminalRejected(t *testing.T) {
-	assertLoadErrorCases(t, []loadErrCase{
-		{"string", `terminal = "foot -e"`, []string{"config.toml", "terminal"}},
-		{"mixed", `terminal = ["foot", 1]`, []string{"config.toml", "terminal"}},
-		{"too_many", terminalSrc(maxTerminalArgs+1, 1), []string{"config.toml", "terminal", "at most 32 arguments"}},
-		{"too_long", terminalSrc(1, maxTerminalArgBytes+1), []string{"config.toml", "terminal", "argument 1", "4096 bytes"}},
-		{"nul", `terminal = ["foot", "a\u0000b"]`, []string{"config.toml", "terminal", "argument 2", "control character"}},
-		{"newline", `terminal = ["foot\n"]`, []string{"config.toml", "terminal", "control character"}},
-		{"del", `terminal = ["foot\u007f"]`, []string{"config.toml", "terminal", "control character"}},
-		{"c1", `terminal = ["foot\u009b"]`, []string{"config.toml", "terminal", "control character"}},
+	assertProblems(t, KeyTerminal, []problemCase{
+		{`terminal = "foot -e"`, []string{"must be a list of strings"}},
+		{`terminal = ["foot", 1]`, []string{"argument 2 is not a string"}},
+		{`terminal = [["foot"]]`, []string{"argument 1 is not a string"}},
+		{terminalSrc(maxTerminalArgs+1, 1), []string{"at most 32 arguments"}},
+		{terminalSrc(1, maxTerminalArgBytes+1), []string{"argument 1", "4096 bytes"}},
+		{`terminal = ["foot", "a\u0000b"]`, []string{"argument 2", "control character"}},
+		{`terminal = ["foot\n"]`, []string{"control character"}},
+		{`terminal = ["foot\u007f"]`, []string{"control character"}},
+		{`terminal = ["foot\u009b"]`, []string{"control character"}},
 	})
 }
 
 func TestQuestionPeriodsAndCharsetRejected(t *testing.T) {
-	var cases []loadErrCase
-	for _, key := range []string{"temporary", "snooze"} {
-		for _, v := range []string{`"59s"`, `"24h1s"`, `"0s"`, `"-10m"`, `"bogus"`, `""`, `"1m0.5s"`, `15`} {
-			cases = append(cases, loadErrCase{key + "=" + v, key + " = " + v, []string{"config.toml", key}})
+	for _, key := range []QuestionKey{KeyTemporary, KeySnooze} {
+		var cases []problemCase
+		for _, v := range []string{`"59s"`, `"24h1s"`, `"0s"`, `"-10m"`, `"bogus"`, `""`, `"1m0.5s"`, `15`, `"1d"`, `"30s"`} {
+			cases = append(cases, problemCase{string(key) + " = " + v, nil})
 		}
-		cases = append(cases, loadErrCase{key + "_bounds", key + ` = "25h"`, []string{key, "between 1m and 24h"}})
+		cases = append(cases, problemCase{string(key) + ` = "25h"`, []string{"between 1m and 24h"}})
+		assertProblems(t, key, cases)
 	}
-	for _, v := range []string{`"utf8"`, `""`, `"ASCII"`, `1`} {
-		cases = append(cases, loadErrCase{"charset=" + v, "charset = " + v, []string{"config.toml", "charset"}})
+	var cases []problemCase
+	for _, v := range []string{`"utf8"`, `""`, `"ASCII"`, `1`, `["ascii"]`} {
+		cases = append(cases, problemCase{"charset = " + v, []string{"auto", "ascii"}})
 	}
-	cases = append(cases, loadErrCase{"charset_names", `charset = "utf8"`, []string{"auto", "ascii"}})
-	assertLoadErrorCases(t, cases)
+	assertProblems(t, KeyCharset, cases)
 }
 
-// An error names the key and the reason but does not quote the value, whatever its length.
+// A problem names the key and the reason but does not quote the value, whatever its length.
 func TestQuestionErrorsDoNotQuoteTheFile(t *testing.T) {
 	mark := strings.Repeat("MARK", 300)
-	for _, src := range []string{
-		`terminal = ["` + mark + `", "a` + "\\u0000" + `"]`,
-		`terminal = ["foot", "` + mark + `\n"]`,
-		`temporary = "` + mark + `"`,
-		`snooze = "` + mark + `"`,
-		`charset = "` + mark + `"`,
+	for src, key := range map[string]QuestionKey{
+		`terminal = ["` + mark + `", "a` + "\\u0000" + `"]`: KeyTerminal,
+		`terminal = ["foot", "` + mark + `\n"]`:             KeyTerminal,
+		`terminal = "` + mark + `"`:                         KeyTerminal,
+		`temporary = "` + mark + `"`:                        KeyTemporary,
+		`snooze = "` + mark + `"`:                           KeySnooze,
+		`charset = "` + mark + `"`:                          KeyCharset,
 	} {
-		_, err := loadSrc(src)
-		if err == nil || strings.Contains(err.Error(), "MARK") || len(err.Error()) > 200 {
-			t.Fatalf("Load(%.40q...) error = %.300v, want an error that does not quote the value", src, err)
+		c := mustLoad(t, src)
+		if err := c.Problem(key); err == nil || strings.Contains(err.Error(), "MARK") || len(err.Error()) > 200 {
+			t.Fatalf("Load(%.40q...) problem = %.300v, want one that does not quote the value", src, err)
 		}
 	}
 }
@@ -138,7 +141,16 @@ func assertValidQuestion(t *testing.T, c Config) {
 	if c.Charset != CharsetAuto && c.Charset != CharsetASCII {
 		t.Fatalf("charset %q", c.Charset)
 	}
+	assertValidTerminal(t, c)
+}
+
+// assertValidTerminal checks that the terminal is unset or a bounded list, and unset when refused.
+func assertValidTerminal(t *testing.T, c Config) {
+	t.Helper()
 	if c.Terminal != nil && (c.Terminal[0] == "" || len(c.Terminal) > maxTerminalArgs) {
 		t.Fatalf("terminal %q is neither unset nor a bounded list", c.Terminal)
+	}
+	if c.Problem(KeyTerminal) != nil && c.Terminal != nil {
+		t.Fatalf("a refused terminal is set: %q", c.Terminal)
 	}
 }
