@@ -163,8 +163,8 @@ func overviewDetail(m Model, now time.Time) []Line {
 		modeTxt = clean.Join(modeTxt, clean.Const(" (all allowed: "), r, clean.Const(")"))
 	}
 	remote, traffic := detailConnLines(m, row, now)
-	return tunnelPane(m, row, append([]Line{{{Text: clean.Join(clean.Const(" path      "), rowDetailPath(m.rows, row)), Style: Plain}},
-		progLine, d.originOr(remote), traffic}, paneTail(m, row, modeTxt)...))
+	return exePane(m, row, tunnelPane(m, row, append([]Line{{{Text: clean.Join(clean.Const(" path      "), rowDetailPath(m.rows, row)), Style: Plain}},
+		progLine, d.originOr(remote), traffic}, paneTail(m, row, modeTxt)...)))
 }
 
 func detailConnLines(m Model, row table.Row, now time.Time) (Line, Line) {

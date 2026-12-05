@@ -74,8 +74,11 @@ func TestRowsOfOneTitleAreNumbered(t *testing.T) {
 		t.Fatalf("address rows %q (%d ids), want %q", titles, len(ids), want)
 	}
 	first := mustRow(t, rows, Address, "203.0.113.9:41641 udp #1")
-	if len(first.Keys) != 1 || first.Keys[0].Exe != "0:31:1201" || first.Sent != 1024 {
-		t.Fatalf("#1 is the carrier's row, the first executable in order: %+v", first)
+	if len(first.Keys) != 1 || first.Keys[0].Exe != "0:31:1201" || first.Sent != 1024 || !first.Numbered {
+		t.Fatalf("#1 is the carrier's row, the first executable in order, and numbered: %+v", first)
+	}
+	if mustRow(t, rows, Address, "198.51.100.9:443 tcp").Numbered {
+		t.Fatal("a row whose title is its own is not numbered")
 	}
 }
 
@@ -101,6 +104,23 @@ func TestEqualRowsOrderByTheirExecutable(t *testing.T) {
 		mid := mustRow(t, Rows(s, Rules{}, View{Open: allOpen(s)}), Group, "IP Addresses")
 		if mid.Verdict != "allow-monitor" || mid.Keys[0].Exe != "0:31:1201" {
 			t.Fatalf("round %d: the group shows %q first from %+v, want the first executable's", i, mid.Verdict, mid.Keys[0])
+		}
+	}
+}
+
+// A number stays on its row while the same executables are listed, whichever was active last:
+// here the second executable in order is the most recent, then the first one is. The number only
+// tells the rows apart; it says nothing of which executable is the older or the genuine one.
+func TestRowNumbersDoNotFollowActivity(t *testing.T) {
+	es := forged()[:2]
+	for _, recent := range []int{1, 0} {
+		es[recent].LastSeen, es[1-recent].LastSeen = "2026-12-05T10:00:09Z", "2026-12-05T10:00:01Z"
+		s := (Store{}).Replace(es)
+		rows := Rows(s, Rules{}, View{Open: allOpen(s)})
+		for exe, title := range map[string]string{"0:31:1201": "203.0.113.9:41641 udp #1", "0:44:77": "203.0.113.9:41641 udp #2"} {
+			if r := mustRow(t, rows, Address, title); r.Keys[0].Exe != exe {
+				t.Fatalf("row %d most recent: %q is %s's, want %s's", recent, title, r.Keys[0].Exe, exe)
+			}
 		}
 	}
 }

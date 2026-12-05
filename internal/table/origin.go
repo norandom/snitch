@@ -92,14 +92,16 @@ func leafID(k Key) RowID {
 	return tupleID("A", parts...)
 }
 
-// leafTitles are the titles of the address rows of one parent. Rows that would read the same
-// (two executables outside the rules file that report one path to one destination, which the
-// daemon keeps apart by their executable) end in " #1", " #2" and so on, numbered in the order
-// of their executables, so a redraw keeps each number on its row while the rows stay the same;
-// a title no other row has is unchanged. The number comes last, where a cut in the middle of a
-// long title keeps it.
-func leafTitles(leaves []leaf) []clean.Safe {
-	titles := make([]clean.Safe, len(leaves))
+// leafTitles are the titles of the address rows of one parent, and which of them are numbered.
+// Rows that would read the same (two executables outside the rules file that report one path to
+// one destination, which the daemon keeps apart by their executable) end in " #1", " #2" and so
+// on, in the string order of their executables' identities (Entry.Exe), so a redraw keeps each
+// number on its row while the same rows are listed. The number only tells the rows apart: it
+// says nothing of which executable is older or genuine, and a process can pick a filesystem
+// whose identity sorts first. A title no other row has is unchanged. The number comes last,
+// where a cut in the middle of a long title keeps it.
+func leafTitles(leaves []leaf) ([]clean.Safe, []bool) {
+	titles, numbered := make([]clean.Safe, len(leaves)), make([]bool, len(leaves))
 	same := map[clean.Safe][]int{}
 	for i, lf := range leaves {
 		titles[i] = leafTitle(lf)
@@ -111,8 +113,8 @@ func leafTitles(leaves []leaf) []clean.Safe {
 		}
 		slices.SortFunc(idx, func(a, b int) int { return cmp.Compare(leaves[a].key.Exe, leaves[b].key.Exe) })
 		for n, i := range idx {
-			titles[i] = clean.Join(titles[i], clean.Text(" #"+strconv.Itoa(n+1)))
+			titles[i], numbered[i] = clean.Join(titles[i], clean.Text(" #"+strconv.Itoa(n+1))), true
 		}
 	}
-	return titles
+	return titles, numbered
 }

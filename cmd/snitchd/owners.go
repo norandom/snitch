@@ -203,16 +203,11 @@ func (o *ownerLookup) walk() ([]snitchbpf.OwnersOwner, error) {
 }
 
 // bindOne binds one record when its owner can be named and its cookie is parked (a cookie that
-// is not parks nothing: never seen, claimed by an event, bound already or booked). An owner
-// outside the rules file is bound with its executable's identity from the record, as an event's.
+// is not parks nothing: never seen, claimed by an event, bound already or booked).
 func (o *ownerLookup) bindOne(rec snitchbpf.OwnersOwner, socks sockTable, paths map[uint32]string, now time.Time) {
-	program, path, ok := o.name(rec, paths)
+	program, path, exe, ok := o.name(rec, paths)
 	if !ok {
 		return
-	}
-	exe := ""
-	if program == api.UnknownProgram {
-		exe = exeToken(rules.ExeKey{Ino: rec.ExeIno, Dev: rec.ExeDev})
 	}
 	if o.bind(rec.Cookie, program, path, exe, socks.origin(rec.Cookie), now) {
 		o.bound.Add(1)
@@ -220,36 +215,38 @@ func (o *ownerLookup) bindOne(rec snitchbpf.OwnersOwner, socks sockTable, paths 
 }
 
 // name names a record's owner as an event is named: a configured program by its name, a program
-// outside the rules file as "unknown" by its executable path, never an empty program name. ok
+// outside the rules file as "unknown" by its executable path, never an empty program name; exe is
+// the record's executable identity (exeToken) for a program outside the rules file only, as on
+// an event, so a configured program binds without one whatever its name (even "unknown"). ok
 // is false for a record that cannot name one, and its cookie stays parked: the record was read
 // without a reference and can be stale for a task that execs or exits mid-walk (task 2.1), so a
 // socket without a cookie and a zero identity (a kernel thread) bind nothing. A pid whose
 // executable /proc still gives binds, and the path is remembered for the identity; a pid that
 // is gone is named by the path remembered for it (an earlier event or lookup saw the
 // executable) and binds nothing when there is none: both age to unresolved through the pass.
-func (o *ownerLookup) name(rec snitchbpf.OwnersOwner, paths map[uint32]string) (program, path string, ok bool) {
+func (o *ownerLookup) name(rec snitchbpf.OwnersOwner, paths map[uint32]string) (program, path, exe string, ok bool) {
 	if rec.Cookie == 0 || rec.Pid == 0 || (rec.ExeIno == 0 && rec.ExeDev == 0) {
-		return "", "", false
+		return "", "", "", false
 	}
-	exe := rules.ExeKey{Ino: rec.ExeIno, Dev: rec.ExeDev}
+	key := rules.ExeKey{Ino: rec.ExeIno, Dev: rec.ExeDev}
 	path, seen := paths[rec.Pid]
 	if !seen {
 		path = o.exe(rec.Pid)
 		paths[rec.Pid] = path
-		o.paths.Put(exe, path)
+		o.paths.Put(key, path)
 	}
 	if path == "" {
-		path = o.paths.Get(exe)
+		path = o.paths.Get(key)
 	}
 	if path == "" {
-		return "", "", false
+		return "", "", "", false
 	}
 	if snap := o.snap(); snap != nil {
-		if n, mapped := snap.res.Names[snap.res.Programs[exe]]; mapped {
-			return n, path, true
+		if n, mapped := snap.res.Names[snap.res.Programs[key]]; mapped {
+			return n, path, "", true
 		}
 	}
-	return api.UnknownProgram, path, true
+	return api.UnknownProgram, path, exeToken(key), true
 }
 
 // counters is the status's owners section: a loaded iterator with the daemon's own counts

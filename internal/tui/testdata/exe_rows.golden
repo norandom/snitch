@@ -9,7 +9,7 @@
 ────────────────────────────────────────────────────────────────────────────────
  path      /usr/sbin/tailscaled › IP Addresses › 203.0.113.7:41641 udp #2
  program   tailscaled  /usr/sbin/tailscaled  [undeclared]
- remote    -  addr 203.0.113.7  port 41641  udp
+ remote    -  addr 203.0.113.7  port 41641  udp  exe 0:44:77
  traffic   sent 20K  rate 0B/s  last allowed 8s  last denied -
  mode      monitor
  rule      (none)

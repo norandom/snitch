@@ -46,6 +46,7 @@ type Row struct {
 	Allow, Deny   uint64
 	Verdict       clean.Safe
 	Blocked       bool
+	Numbered      bool // an address row whose title ends in a number (leafTitles)
 	Keys          []Key
 }
 
@@ -219,9 +220,11 @@ func midRows(pg *progGroup, parent RowID, open map[RowID]bool) ([]Row, map[RowID
 }
 
 func leafRows(leaves []leaf, parent RowID) []Row {
-	rows, titles := make([]Row, 0, len(leaves)), leafTitles(leaves)
+	rows := make([]Row, 0, len(leaves))
+	titles, numbered := leafTitles(leaves)
 	for i, lf := range leaves {
 		rows = append(rows, makeRow(leafID(lf.key), parent, Address, 2, titles[i], false, false, []leaf{lf}))
+		rows[i].Numbered = numbered[i]
 	}
 	slices.SortFunc(rows, compareRow)
 	return rows
