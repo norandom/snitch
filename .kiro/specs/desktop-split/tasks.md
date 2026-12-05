@@ -274,7 +274,7 @@ Rules for this spec:
   - _Requirements: 5.4, 5.5, 6.2, 11.7_
 
 - [ ] 4. Increment 4: the terminal question and the Hyprland package
-- [ ] 4.1 Configuration keys for the question
+- [x] 4.1 Configuration keys for the question
   - The user configuration reads the terminal command as an argument list (no default: an
     unset terminal is the cannot-start case, and the shipped snippets pass one whose window
     class is `snitch-ask`), the temporary
@@ -348,7 +348,7 @@ Rules for this spec:
     terminal at all, reconnect, and a second watcher exiting 1
   - _Boundary: cmd/snitch/watch.go, cmd/snitch/watch_test.go, internal/spawn, cmd/snitch/main.go, cmd/snitch/pins_test.go, cmd/snitch/imports_test.go, docs/tui.md (verb line)_
   - _Requirements: 4.1, 4.2, 4.5, 4.10, 4.11, 4.12, 12.4_
-- [ ] 4.7 (P) The tray closes its open question when the rules change
+- [x] 4.7 (P) The tray closes its open question when the rules change
   - On the daemon's rules-changed line the tray, which already flushes its waiting
     questions, also closes the open notification; it sends no new request type (a question
     still undecided is asked again by the next event)
@@ -356,21 +356,22 @@ Rules for this spec:
     close effect is emitted without a rule being written
   - _Boundary: internal/tray/discard.go, internal/tray/questions.go, internal/sni/notify.go, their tests_
   - _Requirements: 3.6_
-- [ ] 4.8 (P) The Hyprland snippets and bar example
+- [x] 4.8 (P) The Hyprland snippets and bar example
   - Two compositor snippets with the same behaviour, one for the `.conf` syntax (0.53) and
     one for the Lua syntax (0.57): start the watcher at session start, bind one key to the
     pending question and one to the terminal UI, float and centre windows of the question's
     class; a status-bar example with the state module and the tray module
   - Both start the watcher with `-terminal` and a terminal whose window class is
     `snitch-ask`, and bind the pending question through the same terminal and class
-  - Both carry the tray's start, `exec-once = snitch tray` in the `.conf` syntax and the
+  - Both carry the tray's start, `exec-once = /usr/bin/snitch tray` in the `.conf` syntax
+    (amended 2026-12-05: the absolute path, as `docs/tui.md` asks of autostart entries) and the
     same start in the Lua file's own syntax, commented out (the question needs no tray); the
     documentation says to enable it where the bar hosts a system tray
   - A test reads both snippets and asserts each contains the watcher start with `-terminal`
     and the class `snitch-ask`, both bindings, the window rule for that class, and that
     neither names a KDE component
   - Done when: that test is green
-  - _Boundary: packaging/hyprland/snitch.conf, packaging/hyprland/snitch.lua, packaging/hyprland/waybar-snitch.jsonc, internal/lsm/snippets_test.go_
+  - _Boundary: packaging/hyprland/snitch.conf, packaging/hyprland/snitch.lua, packaging/hyprland/waybar-snitch.jsonc, internal/lsm/snippets_test.go, internal/lsm/snippets_parse_test.go_
   - _Requirements: 3.2, 3.3, 4.1_
 - [ ] 4.9 The Hyprland package, built, smoked and released
   - The third package: the three files of 4.8 under the shared data directory, depends on
@@ -1248,3 +1249,69 @@ Rules for this spec:
   executables on btrfs or such an overlay (cheap, closes nothing); refusing to resolve
   rules there (breaks honest btrfs hosts); keeping user-writable space off the filesystem
   of the configured executables.
+- INCREMENT 4, FIRST THREE TASKS (2026-12-05; each implemented by one agent, reviewed by
+  another, two rounds each).
+- 4.1 (507c4cc, 0d77f60, f96f331). `internal/conf` reads `terminal` (a TOML list of strings,
+  no default, nil = unset; at most 32 elements of 4096 bytes, no control characters; never
+  split or expanded), `temporary` (15m) and `snooze` (10m) (whole seconds, 1m to 24h),
+  `charset` (`auto` | `ascii`); a file over 256 KiB fails. `ask.NewQueue(period)`; the zero
+  Queue keeps 10 minutes, so the tray is unchanged. CONTROLLER DECISION after the first
+  review (a legacy file with `terminal = "foot ..."` as a string, or `snooze = "1d"`, made
+  `snitch` and `snitch default allow` exit 2, where 1.3.0 documented these keys as
+  ignored): EACH VERB REJECTS ONLY THE KEYS IT USES. A refused question key keeps its
+  default and its problem is recorded: `cfg.Problem(conf.KeyTerminal | KeyTemporary |
+  KeySnooze | KeyCharset)`. FOR 4.5 AND 4.6: a verb that uses a question key refuses on
+  that key's Problem; `watch` given `-terminal` does not consult the configured terminal;
+  without it, a terminal with a Problem is the cannot-start case of requirement 4.10 with
+  the Problem as the reason; the argument list is passed to exec unchanged, never through
+  a shell, copied before appending, and printed through `internal/clean`. Exception, in
+  the code's comment: a value TOML itself rejects (an integer beyond 64 bits, an
+  impossible date) still fails Load. FOR 4.10: `docs/tui.md` (near lines 136 and 144) and
+  `docs/parity.md` (115 to 119) still say these keys are ignored; both are 4.10's to fix
+  (its boundary gains `docs/parity.md`). FOR 6.8: a bad `charset` is shown by the terminal
+  UI as a one-line notice, not refused.
+- 4.7 (13cb7aa, 6eb7606, e05a180). On a rules-changed line the tray closes the open note,
+  settles it Failed (so it is not held off), drops the waiting questions, writes nothing.
+  ADDED on the reviewer's advice: after an Allow or Block the tray opens no question until
+  the reload that answer causes has arrived (a hold ended by the rules-changed line, an
+  error reply, the daemon's loss, or a tick 5 s after the send); without it the next
+  question appeared for up to 2 s and vanished after every answer. Outside the listed
+  boundary: one field in `internal/tray/model.go`, a sentence in `docs/tray.md`, tests.
+  DESIGN AND TASK DISAGREE, left as built: design.md (about lines 52, 206, 262, 450) says
+  the tray closes a note whose key a rule now covers (`table.Cover`); the task says any
+  rules-changed line, and the state line carries no rules. Bring design.md in line in 7.1.
+- 4.8 (390b6a4, 5b57e6d). `packaging/hyprland/snitch.conf` (0.53 to 0.56; checked with the
+  installed Hyprland 0.53.3 `--verify-config`) and `snitch.lua` (0.57 on; checked against
+  Hyprland v0.57.2's source, never run), `waybar-snitch.jsonc`. THE COMMAND LINES 4.5 AND
+  4.6 MUST ACCEPT: the watcher `/usr/bin/snitch watch -terminal foot --app-id=snitch-ask
+  -e` (everything after `-terminal` is the terminal's argument list, so `-terminal` cannot
+  be a plain Go string flag: `--app-id=...` would be an undefined flag; a watch flag
+  written after it becomes part of the terminal's arguments), and the question `foot
+  --app-id=snitch-ask -e /usr/bin/snitch ask` with no arguments. Keys SUPER+N (the
+  question) and SUPER+SHIFT+N (the terminal UI). The Lua header tells users to include the
+  file with `pcall(require, ...)`: a plain require of a removed file stops the rest of a
+  0.57 configuration. CONTROLLER DECISION FOR 4.5: `snitch ask` with nothing pending, on a
+  terminal, says so and waits for a key before it exits (foot closes with its child, so
+  the message would never be seen). Never run in a live session: every line of the Lua
+  file, the binds and the rule at runtime, the Waybar include: host check 7.3. Seen beside
+  it, not changed: `desktop/snitch-tray.desktop` has `Exec=snitch tray` while `docs/tui.md`
+  claims the absolute path. Queued: the snippet test's "cannot read this command" message
+  should name the readable forms.
+- IDENTITY WARNING, the interim measure for roadmap item `identity-subvolume` (2026-12-05;
+  8a7cc65, efefbd6, 631a83c, 90c9ae4; two review rounds; not a task of this spec). When an
+  executable of the rules file is on btrfs, or on an overlayfs whose layers can collide
+  (`xino=off` over several filesystems: "can"; `xino` unstated, a layer on btrfs or on
+  another overlay, layers not in the daemon's mount table: "may"), `snitchd check` warns on
+  stderr (exit status and stdout unchanged), the daemon logs it at startup and when a
+  reload changes it, and `snitchd status` and the API status carry it (`identity`). The
+  detection runs AFTER the maps are applied, outside the reload lock, with a one-second
+  budget; the reviewer's differential over six mount tables showed identities, every map
+  put, and `check`'s exit status and stdout identical with it on and stubbed. Not
+  detected, and documented so: bcachefs (unexamined), fuse-overlayfs and user-owned FUSE,
+  a reused inode number. Nothing in the terminal UI. The last commit (90c9ae4: the Fedora
+  and openSUSE sentence as their own documentation describes the layouts, "when a reload
+  changes them", a deterministic order of a program's entries) is the controller's, from
+  the reviewer's wording, checked by the package tests and the gate only. The weakness
+  itself is NOT fixed. Seen under load, unrelated: `TestHostSocketTableReadsTheHostsTCPSockets`
+  failed twice during a reviewer's mutation runs.
+
