@@ -1,0 +1,32 @@
+// snitch modules for Waybar: the state of the daemon, and the system tray.
+//
+// Include this file from your bar's configuration (~/.config/waybar/config.jsonc
+// or config), then name the modules where you want them, for example:
+//   "include": ["/usr/share/snitch/hyprland/waybar-snitch.jsonc"],
+//   "modules-right": ["custom/snitch", "tray"],
+// A module you already define in your own file keeps your settings: Waybar
+// takes the first definition, and your file comes before its includes.
+// You can also copy the two blocks below into your configuration instead.
+{
+  // The state: `snitch status` prints one JSON line with "text", "class"
+  // ("allow" in monitor mode, "deny" in enforce mode, "down" when the daemon
+  // cannot be reached, its socket is not root's, its kernel hook is inactive
+  // or the kill switch is set) and "tooltip", and exits 0 whatever the
+  // daemon's state. It asks the daemon
+  // once per run and gives up after 800 ms; every 5 seconds is enough for a
+  // mode that changes rarely. Style it in style.css with
+  // #custom-snitch.allow, #custom-snitch.deny and #custom-snitch.down.
+  "custom/snitch": {
+    "exec": "/usr/bin/snitch status",
+    "return-type": "json",
+    "interval": 5,
+    "escape": true
+  },
+
+  // Waybar's own system tray. It shows the snitch tray's icon and menu once
+  // `snitch tray` runs (see the commented tray start in snitch.conf or
+  // snitch.lua).
+  "tray": {
+    "spacing": 8
+  }
+}
