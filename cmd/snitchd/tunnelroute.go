@@ -124,6 +124,7 @@ func (c *changeFan) forLinks() bool {
 // tunnelDeps are the seams of a tunnel side; tests pass fakes.
 type tunnelDeps struct {
 	src     tunnel.Sources
+	perScan func(tunnel.Sources) (tunnel.Sources, func()) // nil: every scan uses src as it is
 	route   func(netip.Addr) (int32, error)
 	links   func() ([]tunnel.Link, error)
 	changed func() bool // nil without a watcher
@@ -142,6 +143,6 @@ func buildTunnels(d tunnelDeps) *tunnelSide {
 	if d.changed != nil {
 		rs.Changed = fan.forRoutes
 	}
-	return &tunnelSide{routes: tunnel.NewRoutes(rs), gate: gate, fan: fan, src: d.src, list: d.list, stamp: d.stamp,
+	return &tunnelSide{routes: tunnel.NewRoutes(rs), gate: gate, fan: fan, src: d.src, perScan: d.perScan, list: d.list, stamp: d.stamp,
 		holders: d.holders, now: d.now, close: d.close}
 }

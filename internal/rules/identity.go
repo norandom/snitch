@@ -2,6 +2,7 @@ package rules
 
 import (
 	"bufio"
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -21,8 +22,11 @@ type ExeKey struct {
 
 const mountinfoPath = "/proc/self/mountinfo"
 
+// OpenMountinfo opens /proc/self/mountinfo, the mount table an identity reads its device from.
+func OpenMountinfo() (io.ReadCloser, error) { return os.Open(mountinfoPath) }
+
 // openMountinfo is the mountinfo source; an internal test swaps it to exercise the fallback.
-var openMountinfo = func() (io.ReadCloser, error) { return os.Open(mountinfoPath) }
+var openMountinfo = OpenMountinfo
 
 // fallbackWarned makes the stat-fallback warning fire once per process, not once per Resolve
 // (the resolver runs every 10 s).
@@ -31,13 +35,23 @@ var fallbackWarned sync.Once
 // identityFunc builds FS.Identity: statx for inode and mount id, mountinfo for the device,
 // and the stat-based conversion as a fallback that warns exactly once.
 func identityFunc(warn func(string)) func(string) (ExeKey, error) {
+	return identityOver(warn, devViaMountinfo)
+}
+
+// identityOver is an identity whose device comes from devOfMount: statx for inode and mount id,
+// devOfMount for the device, and the stat-based conversion when devOfMount has no answer, with
+// one warning per process; a tableError from devOfMount (ScanIdentity's) is an error instead.
+func identityOver(warn func(string), devOfMount func(mnt uint64) (uint32, error)) func(string) (ExeKey, error) {
 	once := &fallbackWarned
 	return func(path string) (ExeKey, error) {
 		ino, mnt, stDev, err := statx(path)
 		if err != nil {
 			return ExeKey{}, err
 		}
-		dev, err := devViaMountinfo(mnt)
+		dev, err := devOfMount(mnt)
+		if te := (tableError{}); errors.As(err, &te) {
+			return ExeKey{}, fmt.Errorf("%s: %w", path, te)
+		}
 		if err != nil {
 			once.Do(func() { warn(fmt.Sprintf("%s: %v: using the stat device, wrong on btrfs/overlayfs", path, err)) })
 			dev = devFromStat(stDev)
@@ -89,15 +103,21 @@ func devFromMountinfo(mnt uint64, r io.Reader) (dev uint32, ok bool, err error) 
 		if len(fields) < 3 || fields[0] != strconv.FormatUint(mnt, 10) {
 			continue
 		}
-		maj, min, found := strings.Cut(fields[2], ":")
-		a, errA := strconv.ParseUint(maj, 10, 32)
-		b, errB := strconv.ParseUint(min, 10, 32)
-		if !found || errA != nil || errB != nil {
-			return 0, false, fmt.Errorf("mountinfo: bad device %q for mount %d", fields[2], mnt)
-		}
-		return kernelDev(uint32(a), uint32(b)), true, nil
+		dev, err := devColumn(fields[2], mnt)
+		return dev, err == nil, err
 	}
 	return 0, false, sc.Err()
+}
+
+// devColumn is a mountinfo row's major:minor column in kernel encoding.
+func devColumn(col string, mnt uint64) (uint32, error) {
+	maj, min, found := strings.Cut(col, ":")
+	a, errA := strconv.ParseUint(maj, 10, 32)
+	b, errB := strconv.ParseUint(min, 10, 32)
+	if !found || errA != nil || errB != nil {
+		return 0, fmt.Errorf("mountinfo: bad device %q for mount %d", col, mnt)
+	}
+	return kernelDev(uint32(a), uint32(b)), nil
 }
 
 // devFromStat converts a stat st_dev (glibc encoding) to the kernel's; right for ext4/xfs,

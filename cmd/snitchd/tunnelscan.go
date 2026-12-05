@@ -23,6 +23,7 @@ package main
 
 import (
 	"context"
+	"io"
 	"os"
 	"strconv"
 	"strings"
@@ -49,9 +50,10 @@ type tunnelSide struct {
 	gate    *routeGate
 	fan     *changeFan
 	src     tunnel.Sources
-	list    func() tunnel.List // loads the operator's list
-	stamp   func() opStamp     // the list file's stamp
-	holders func() string      // the privilege probe (holderProbe)
+	perScan func(tunnel.Sources) (tunnel.Sources, func()) // one scan's sources from src, and their end; nil: src
+	list    func() tunnel.List                            // loads the operator's list
+	stamp   func() opStamp                                // the list file's stamp
+	holders func() string                                 // the privilege probe (holderProbe)
 	now     func() time.Time
 	close   func() // the route watcher's close
 
@@ -119,8 +121,9 @@ func (t *tunnelSide) tick(context.Context) error {
 	return nil
 }
 
-// runScan is one scan: the list reloaded when asked, the process table read once through a
-// wrapper that keeps its error, and the result published; a complete one also as the last good.
+// runScan is one scan: the list reloaded when asked, the scan's own sources from perScan (ended
+// when the scan returns), the process table read once through a wrapper that keeps its error, and
+// the result published; a complete one also as the last good.
 func (t *tunnelSide) runScan(reload bool) {
 	if reload {
 		l := t.list()
@@ -130,8 +133,14 @@ func (t *tunnelSide) runScan(reload bool) {
 	if l := t.loaded.Load(); l != nil {
 		list = *l
 	}
+	src := t.src
+	if t.perScan != nil {
+		var done func()
+		src, done = t.perScan(src)
+		defer done()
+	}
 	var tableErr error
-	src, read := t.src, t.src.Table
+	read := src.Table
 	src.Table = func() ([]tunnel.Process, error) {
 		procs, err := read()
 		tableErr = err
@@ -189,21 +198,35 @@ func capEff(status string) (uint64, bool) {
 	return 0, false
 }
 
-// newTunnels is the classification over the real sources: /proc, the rules package's identity of
-// an executable (the key the kernel puts on events), the operator's list, the kernel's routes and
-// links. A route watcher that cannot be opened leaves the route side without one (its facts say
-// so, and every inner answer then costs a lookup).
+// scanIdentities gives each scan its Identity and Resolve over the rules package's identity of an
+// executable (the key the kernel puts on events), made new for the scan by rules.ScanIdentity:
+// the scan opens /proc/self/mountinfo at most once and reads each row at most once, where the
+// identity of each listed path and of each process the scan checks opened it and read it up to the
+// row of its mount, or to its end for a mount it has no row for. The table is closed when the scan
+// ends and is not used by another scan; the files themselves are opened on every scan as before.
+// A table that cannot be read makes the identities that need it errors: such a path entry is
+// unresolved and such a process is no carrier, so its flows are ordinary.
+func scanIdentities(procRoot string, warn func(string), open func() (io.ReadCloser, error)) func(tunnel.Sources) (tunnel.Sources, func()) {
+	return func(src tunnel.Sources) (tunnel.Sources, func()) {
+		identity, done := rules.ScanIdentity(warn, open)
+		exe := func(p string) (tunnel.Exe, error) { k, err := identity(p); return tunnel.Exe(k), err }
+		src.Identity, src.Resolve = tunnel.ProcIdentity(procRoot, exe), tunnel.ResolvePlain(exe)
+		return src, done
+	}
+}
+
+// newTunnels is the classification over the real sources: /proc, an identity per scan
+// (scanIdentities), the operator's list, the kernel's routes and links. A route watcher that
+// cannot be opened leaves the route side without one (its facts say so, and every inner answer
+// then costs a lookup).
 func newTunnels(log func(string)) *tunnelSide {
-	identity := rules.OSFS(log).Identity
-	exe := func(p string) (tunnel.Exe, error) { k, err := identity(p); return tunnel.Exe(k), err }
-	src := tunnel.Sources{Table: tunnel.ProcTable(tunnel.ProcReader{Root: "/proc", Open: tunnel.OpenHolder, Now: time.Now}),
-		Identity: tunnel.ProcIdentity("/proc", exe), Resolve: tunnel.ResolvePlain(exe)}
+	src := tunnel.Sources{Table: tunnel.ProcTable(tunnel.ProcReader{Root: "/proc", Open: tunnel.OpenHolder, Now: time.Now})}
 	changed, closeFn, err := tunnel.RouteChanges()
 	if err != nil {
 		changed, closeFn = nil, func() {}
 	}
-	return buildTunnels(tunnelDeps{src: src, route: tunnel.LookupRoute, links: tunnel.ReadLinks, changed: changed,
-		close: closeFn, now: time.Now, holders: func() string { return holderProbe(os.ReadFile) },
+	return buildTunnels(tunnelDeps{src: src, perScan: scanIdentities("/proc", log, rules.OpenMountinfo), route: tunnel.LookupRoute,
+		links: tunnel.ReadLinks, changed: changed, close: closeFn, now: time.Now, holders: func() string { return holderProbe(os.ReadFile) },
 		list:  func() tunnel.List { return tunnel.LoadList(tunnelListPath, tunnel.OpenList) },
 		stamp: func() opStamp { return (&operatorWatch{path: tunnelListPath, stat: os.Stat}).stamp() }})
 }
