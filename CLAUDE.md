@@ -123,9 +123,13 @@ test on this VM with `-duration`, and the kill switch reset in a trap.
   equal to `imageBindings` in `.dagger/pins.go`. Fuzz (no root): `scripts/fuzz.sh -t 60s
   [substring]`, or `dagger call fuzz --duration 30s` (never a gate). Before a release:
   `dagger call rugged --fuzz-duration 30s`, then `sudo scripts/root-checks.sh --at <rev>` on
-  the dev VM (DNS root tests with the hostile-input corpus, bounded monitor run, api-check,
-  the owners check of `scripts/owners-check.sh`: the owners iterator's first load and the two
-  origin rows; never enforce). See `docs/c-hardening.md`.
+  the dev VM (DNS root tests with the hostile-input corpus, the tunnel root test of
+  `internal/tunnel`, bounded monitor run, api-check, the owners check of
+  `scripts/owners-check.sh`: the owners iterator's first load and the two origin rows; the
+  tunnel check of `scripts/tunnel-check.sh`: a synthetic tunnel in 198.51.100.0/24 marked
+  transport and inner with verdicts unchanged, the TUI's marks, Tailscale's tunnel when
+  tailscaled holds `tailscale0`; never enforce). `go test ./...` replays both checks' recorded
+  API output (`scripts/selftest_test.go`). See `docs/c-hardening.md`.
 - `cmd/snitchd/` the daemon. Imports `internal/lsm` (stdlib + `internal/contract` only; probes
   `/sys/kernel/security/lsm`, kernel build config, and GRUB config). Build + try:
   `go build -o /tmp/snitchd ./cmd/snitchd && sudo /tmp/snitchd -mode monitor -duration 10s`.

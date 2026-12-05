@@ -351,14 +351,17 @@ calls it.
 `root-checks.sh` is the half the pipeline cannot run, because it loads BPF programs into the
 host's kernel. `--at <rev>` tests exactly that commit in a temporary detached worktree, removed
 afterwards. It builds the daemon as you, runs `scripts/dns-progtest.sh` (the corpus included),
-and, only where `bpf` is in the active LSM list (the dev VM), a bounded monitor-mode run of
-the built daemon for 75 s on a private socket with `scripts/api-check.sh` against it. On the
-dev VM, `scripts/owners-check.sh` follows (desktop-split 5.4): the socket-owner iterator's
-first load, and a loopback listener's accepted socket and a connection older than the daemon,
-both named with their origin over the API, in the same monitor mode. It never
+the tunnel root test (`scripts/tunnel-check.sh gotest`), and, only where `bpf` is in the
+active LSM list (the dev VM), a bounded monitor-mode run of the built daemon for 180 s on a
+private socket with `scripts/api-check.sh` against it. On the dev VM, `scripts/owners-check.sh`
+follows (desktop-split 5.4): the socket-owner iterator's first load, and a loopback listener's
+accepted socket and a connection older than the daemon, both named with their origin over the
+API, and then `scripts/tunnel-check.sh run` (desktop-split increment 5): a synthetic tunnel in
+198.51.100.0/24 and, where tailscaled holds `tailscale0`, Tailscale's, all in the same monitor
+mode. It never
 enters enforce mode (Req 9.3); if `snitchd.service` is active it is stopped for the run (the
 programs detach, everything is allowed) and started again, and the kill switch value is
-restored on exit. On a workstation without an active BPF LSM it runs the DNS tests only.
+restored on exit. On a workstation without an active BPF LSM it runs the DNS tests and the tunnel root test only.
 `scripts/enforce-test.sh` remains the operator's attended test, run only on request.
 
 ## Findings outside this feature (open)

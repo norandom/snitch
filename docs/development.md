@@ -70,9 +70,13 @@ and keep [`scripts/fail-open.sh`](../scripts/fail-open.sh) at hand.
 Before tagging, run the two-door suite ([rugged.md](rugged.md)):
 `dagger call rugged --fuzz-duration 30s` (every lint check incl. the bindings check, then a
 fuzz run of every target), then `sudo scripts/root-checks.sh --at <commit>` on a host with
-the `bpf` LSM, which loads the kernel programs and runs the hostile-input corpus and a
-bounded monitor run with the api and owners checks (the owners check: the socket-owner
-iterator's first load and the two origin rows, monitor mode only). A tag `vX.Y.Z` runs the
+the `bpf` LSM, which loads the kernel programs and runs the hostile-input corpus, the tunnel
+root test and a bounded monitor run with the api, owners and tunnel checks (the owners check:
+the socket-owner iterator's first load and the two origin rows; the tunnel check: a synthetic
+tunnel in 198.51.100.0/24 marked transport and inner with verdicts unchanged, the terminal
+UI's marks, and Tailscale's tunnel when tailscaled holds `tailscale0`; monitor mode only).
+`go test ./...` replays the owners and tunnel checks over recorded API output
+(`scripts/selftest_test.go`). A tag `vX.Y.Z` runs the
 lint checks (`.github/workflows/lint.yml`, the
 same jobs as on every push) and then the release lanes (`.github/workflows/release.yml`): the
 static amd64 builds (position-independent, `-buildmode=pie`) with the tag linked in, plus the
