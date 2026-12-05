@@ -1,6 +1,8 @@
-// discard_test.go: the closing, timing out, discarding and pausing rules of 3.4 as message
-// scripts with a fake time, through sc.do (questions_test.go), so every send of these scripts is
-// counted by TestMain as well (only rule.add, 6.12, 8.1). None of these paths may send at all.
+// discard_test.go: the closing, timing out, discarding and pausing rules of 3.4, and the open
+// note a rules reload closes (desktop-split 3.6), as message scripts with a fake time, through
+// sc.do (questions_test.go), so every send of these scripts is counted by TestMain as well (only
+// rule.add, 6.12, 8.1). None of these paths may send at all; the one send here is an operator's
+// Allow pressed before a reload.
 package tray
 
 import (
@@ -77,17 +79,80 @@ func TestClosedOpenAndForeign(t *testing.T) {
 	s.do(to("1.1.1.1")).waiting("closed key offered again", 0)
 }
 
-// 5.8: a rules reload flushes all three waiting questions (not snoozed), the open one stays.
+// reloaded is the daemon's state line after a rules reload, in the mode running() reports.
+var reloaded = client.StateLine{State: api.State{Type: "state", Mode: "monitor", RulesChanged: true, Reason: "rules reloaded"}}
+
+// desktop-split 3.6, 5.8: a rules reload flushes all three waiting questions and closes the open note; it
+// writes nothing and snoozes none of the four. The closure the service reports back and a press
+// on the closed note are ignored, also once a later question holds the open slot.
 func TestFlushRulesChanged(t *testing.T) {
 	s := script(t, true, writerCaps)
 	s.shown(to("1.1.1.1"), 5)
 	s.do(to("2.2.2.2")).do(to("3.3.3.3")).do(to("4.4.4.4")).waiting("three", 3)
-	s.do(client.StateLine{State: api.State{Type: "state", Mode: "monitor", RulesChanged: true, Reason: "rules reloaded"}})
-	s.quiet("rules reloaded")
-	if s.waiting("rules reloaded", 0); s.m.openNote != 5 || len(s.posts) != 0 {
-		t.Fatalf("open one lost or posts %+v", s.posts)
+	s.do(reloaded).quiet("rules reloaded", 5)
+	if _, open := s.m.queue.Open(); open || s.m.openNote != 0 || len(s.posts) != 0 {
+		t.Fatalf("rules reloaded: question open %v, openNote %d, posts %+v", open, s.m.openNote, s.posts)
 	}
+	s.waiting("rules reloaded", 0)
+	before := s.m
+	s.do(Closed{NoteID: 5}).quiet("closure reported back")
+	s.do(Pressed{NoteID: 5, Action: "allow"}).quiet("press on the closed note")
+	if len(s.posts) != 0 || !reflect.DeepEqual(before, s.m) {
+		t.Fatalf("closed note: the model changed or posts %+v", s.posts)
+	}
+	has(t, s.do(to("1.1.1.1")).question().Body, "1.1.1.1") // the closed question is not snoozed
+	s.do(posted{Token: s.m.askToken, NoteID: 6})
 	s.do(to("2.2.2.2")).waiting("flushed key offered again", 1)
+	s.do(Closed{NoteID: 5}).quiet("stale closure")
+	s.do(Pressed{NoteID: 5, Action: "block"}).quiet("stale press")
+	if _, open := s.m.queue.Open(); !open || s.m.openNote != 6 {
+		t.Fatalf("stale id: the later question lost its slot (open %v, openNote %d)", open, s.m.openNote)
+	}
+}
+
+// desktop-split 3.6, 6.11: an answer that came before the reload is written once and its key stays snoozed;
+// the reload closes the question posted after it, and late presses on either note write nothing.
+func TestRulesChangedAfterAnswer(t *testing.T) {
+	s := script(t, true, writerCaps)
+	s.shown(to("1.1.1.1"), 5)
+	s.do(to("2.2.2.2")).do(Pressed{NoteID: 5, Action: "allow"})
+	if len(s.sends) != 1 || len(s.retracts) != 1 || s.retracts[0].NoteID != 5 {
+		t.Fatalf("answer: sends %+v retracts %+v", s.sends, s.retracts)
+	}
+	has(t, s.question().Body, "2.2.2.2")
+	s.do(posted{Token: s.m.askToken, NoteID: 6})
+	s.do(reloaded).quiet("reload after the answer", 6)
+	s.do(Pressed{NoteID: 5, Action: "allow"}).quiet("second press on the answered note")
+	s.do(Pressed{NoteID: 6, Action: "block"}).quiet("press on the note the reload closed")
+	s.do(Closed{NoteID: 6}).quiet("closure reported back")
+	if s.do(to("1.1.1.1")).quiet("answered key"); len(s.posts) != 0 {
+		t.Fatalf("the answered key asked again within its snooze: %+v", s.posts)
+	}
+	has(t, s.do(to("2.2.2.2")).question().Body, "2.2.2.2")
+}
+
+// desktop-split 3.6: with no note open a reload retracts and posts nothing, and a second one in a row changes
+// nothing. A question still being posted stands (the loop hands the post's outcome back before
+// the next message, run.go, so the running tray never meets this). The view is the same with
+// and without a question closed.
+func TestRulesChangedNothingOpen(t *testing.T) {
+	s := script(t, true, writerCaps)
+	s.do(reloaded).quiet("reload, nothing open")
+	before := s.m
+	if s.do(reloaded).quiet("second reload"); len(s.posts) != 0 || !reflect.DeepEqual(before, s.m) {
+		t.Fatalf("second reload: the model changed or posts %+v", s.posts)
+	}
+	s.do(to("1.1.1.1"))
+	tok := s.m.askToken
+	s.do(reloaded).quiet("reload while posting")
+	if s.do(posted{Token: tok, NoteID: 7}).quiet("posted after the reload"); s.m.openNote != 7 {
+		t.Fatalf("posted after the reload: openNote %d", s.m.openNote)
+	}
+	view := Render(s.m, s.at)
+	s.do(reloaded).quiet("reload with a note open", 7)
+	if got := Render(s.m, s.at); !reflect.DeepEqual(view, got) {
+		t.Fatalf("closing the note changed the view:\n%+v\nwant\n%+v", got, view)
+	}
 }
 
 // 5.8: monitor to enforce flushes the waiting allow-monitor question, keeps the deny-default

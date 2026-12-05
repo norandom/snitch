@@ -83,7 +83,10 @@ anything that connected before the tray started; `-ask enforce` leaves only the 
 in. One question is open at a time, up to 32 wait (the 33rd drops the oldest; the open one
 says how many wait and were dropped), a question nobody answers closes after 60 s, and the
 same program (or path, for an unknown program), destination, port and protocol is not asked
-about again for 10 min. Because a question about a program outside the rules file is keyed by
+about again for 10 min. When the daemon reports that the rules changed (an answer here or in
+another front end, or a reload), the open question closes and the waiting ones are dropped,
+none of them held for those 10 min and none writing a rule: a connection the new rules leave
+undecided asks again with the daemon's next event about it. Because a question about a program outside the rules file is keyed by
 its path, a process that makes its path read like that of another program outside the rules
 file (by mounting its own binary over that program's path in a private mount namespace) raises
 a question that looks like that program's, and once it is answered, closed or left to time out,
