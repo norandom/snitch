@@ -14,9 +14,11 @@ import (
 )
 
 const (
-	symlinkProblem = "the path goes through a symlink, so it never lists a program; name the path without symlinks"
-	absentProblem  = "no file at the path, so it lists no program"
-	otherProblem   = "the path does not resolve to a regular file, so it lists no program"
+	symlinkProblem  = "the path goes through a symlink, so it never lists a program; name the path without symlinks"
+	absentProblem   = "no file at the path, so it lists no program"
+	otherProblem    = "the path does not resolve to a regular file, so it lists no program"
+	unsealedProblem = "a running program of that name is not sealed (a regular file owned by root " +
+		"with one link, not writable by group or others, on a mount without nosuid), so it is not listed; name it by its path"
 )
 
 // listProblems scans an empty table against list with resolve and returns the facts' problems.
@@ -145,5 +147,49 @@ func TestRepeatedEntryKeepsItsFirstLine(t *testing.T) {
 	}
 	if e := ParseList([]byte("/opt/a\n/opt/a tcp\n")).entries["/opt/a"]; e.line != 1 || !e.tcp {
 		t.Errorf("entry %+v, want line 1 with tcp", e)
+	}
+}
+
+// TestListProblemsInLineOrder: problems are in the order of their lines, as numbers.
+func TestListProblemsInLineOrder(t *testing.T) {
+	absent := func(string) (Resolved, error) { return Resolved{}, fs.ErrNotExist }
+	list := "#\n/opt/two\n" + strings.Repeat("#\n", 7) + "/opt/ten\n"
+	want := []string{"tunnel list line 2: " + absentProblem, "tunnel list line 10: " + absentProblem}
+	if got := listProblems(list, absent); !slices.Equal(got, want) {
+		t.Errorf("problems\n%q\nwant\n%q", got, want)
+	}
+}
+
+// TestObservationsCannotHideConfiguration: problems of the list (a path that never lists a
+// program) come before observations of running programs (an unsealed program of a listed name),
+// each in line order, so the cap counts observations first: running unsealed programs of listed
+// names cannot push a configuration problem out of the shown lines.
+func TestObservationsCannotHideConfiguration(t *testing.T) {
+	var list strings.Builder
+	var procs []Process
+	for i := range maxListProblems {
+		fmt.Fprintf(&list, "prog%d\n", i)
+		procs = append(procs, Process{Pid: uint32(i + 1), Path: fmt.Sprintf("/home/u/prog%d", i)})
+	}
+	list.WriteString("/opt/none\n/opt/link\n")
+	src := Sources{Table: func() ([]Process, error) { return procs, nil },
+		Identity: func(Process) (Exe, error) { return Exe{Ino: 7}, nil },
+		Resolve: func(p string) (Resolved, error) {
+			switch p {
+			case "/opt/none":
+				return Resolved{}, fs.ErrNotExist
+			case "/opt/link":
+				return Resolved{}, syscall.ELOOP
+			}
+			return Resolved{Exe: Exe{Ino: 7}}, nil
+		}}
+	got := Scan(src, ParseList([]byte(list.String()))).Facts().Problems
+	want := []string{"tunnel list line 9: " + absentProblem, "tunnel list line 10: " + symlinkProblem}
+	for i := range maxListProblems - 2 {
+		want = append(want, fmt.Sprintf("tunnel list line %d: %s", i+1, unsealedProblem))
+	}
+	want = append(want, "2 more tunnel list problems")
+	if !slices.Equal(got, want) {
+		t.Errorf("problems\n%q\nwant\n%q", got, want)
 	}
 }
