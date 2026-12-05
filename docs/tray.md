@@ -104,6 +104,18 @@ world-readable (0644, as the deployment creates it): a file the tray cannot read
 tray as a reader (one line on stderr explains), while the daemon keeps the last word on the
 write.
 
+A tunnel daemon's encrypted traffic to its peer, which the daemon labels tunnel transport
+([docs/daemon.md](daemon.md#tunnels)), asks nothing when the daemon allowed it because it
+monitors; the application's own connection through the tunnel asks as any connection does.
+Transport that was blocked because no rule allows it (a trial or kept enforce) still asks, with
+`-ask all` and `-ask enforce` alike. The cost: the label comes from the daemon's
+classification, and its [documented limits](daemon.md#limits) ("Labels that can mislead")
+include ways a local program can get its connections labelled tunnel transport. Those
+connections then raise no question in monitor mode, though the terminal UI still lists and
+marks them ([docs/tui.md](tui.md#tunnel-traffic)). The program's other connections ask as
+usual: its DNS and STUN, and its TCP unless the tunnel list marks the program `tcp`, are
+labelled ordinary. In enforce mode a connection blocked because no rule allows it still asks.
+
 ## Autostart
 
 The `snitch-kde` package ships `snitch-tray.desktop` twice: in `/etc/xdg/autostart/`, so

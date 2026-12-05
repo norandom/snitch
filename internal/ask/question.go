@@ -7,6 +7,15 @@
 // deny-default (5.9). The key is who, destination, protocol and port (5.4), the destination by
 // name when the event has one (research.md "one question per program and name").
 //
+// Tunnel transport (7.6, 7.7; the operator's ruling of 2026-12-05): an event whose tunnel class
+// is exactly "transport" and that the daemon allowed because it monitors (allow-monitor) asks
+// nothing; the same event blocked because no rule allows it (deny-default) asks as an ordinary
+// event does, in both scopes. Inner flows and any other class value ask as ordinary events. The
+// cost: the class is the daemon's label, and its documented limits (docs/daemon.md, "Labels
+// that can mislead") include ways a local program can get its connections labelled
+// transport; those connections then raise no question in monitor mode, while its connections
+// the daemon labels otherwise ask as usual. The class decides no verdict.
+//
 // Fail-safe implications: a question can lead to a rule, so a destination on the local network
 // never asks (fail-safe 2, 8.3), even though the kernel allows those before any rule and never
 // reports them with these verdicts: defence in depth. An address that does not parse asks
@@ -66,7 +75,7 @@ var localPrefixes = []netip.Prefix{
 // From returns the question an event stands for, or false when it asks nothing.
 func From(ev api.Event, scope Scope) (Question, bool) {
 	blocked, ok := asks(ev.Verdict, scope)
-	if !ok {
+	if !ok || (!blocked && ev.Tunnel == api.TunnelTransport) {
 		return Question{}, false
 	}
 	addr, err := netip.ParseAddr(ev.Addr)

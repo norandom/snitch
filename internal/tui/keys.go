@@ -62,6 +62,7 @@ var keyTable = []keyEntry{
 	{name: "/", where: whereOverview, handle: onSearchOpen},
 	{name: "esc", where: whereOverview, handle: onSearchClear},
 	{name: "e", where: whereBoth, handle: onGraph},
+	{name: "v", where: whereBoth, handle: onTransport},
 	{name: "T", where: whereBoth, action: true, handle: onTrial},
 	{name: "K", where: whereBoth, action: true, handle: onKeep},
 	{name: "E", where: whereBoth, action: true, handle: onEnd},

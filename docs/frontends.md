@@ -151,7 +151,12 @@ end applies it:
    network, `allow-rule` and `deny-rule` mean a rule decided, `allow-stale` and `allow-kill`
    mean the kernel allows everything (the daemon's heartbeat is stale, or the kill switch is
    set). A front end started to ask about denied connections only asks for `deny-default`
-   (the tray's `-ask enforce`).
+   (the tray's `-ask enforce`). An `allow-monitor` event whose `tunnel` is exactly
+   `transport` asks nothing: the application's own flow through the tunnel is the one to ask
+   about. A `deny-default` one asks as any other, and `inner` or any other value changes
+   nothing. The label has limits a local program can use to get its connections labelled
+   transport ([daemon.md, the limits](daemon.md#limits)); in monitor mode those connections ask
+   nothing, while its connections labelled otherwise ask as usual.
 2. **A destination on the local network never asks**, even though the kernel allows it before
    any rule and never reports it with these verdicts: `10.0.0.0/8`, `172.16.0.0/12`,
    `192.168.0.0/16`, `169.254.0.0/16`, `127.0.0.0/8`, `fc00::/7`, `fe80::/10` and `::1`; an

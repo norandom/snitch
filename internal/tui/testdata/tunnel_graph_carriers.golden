@@ -1,0 +1,18 @@
+ snitch | last 1h | 2 programs | sort: activity 10s | mode: monitor | /run/snitch/snitch.sock
+ EGRESS  last 1h   20K sent by 2 programs   bars: log scale
+ totals: connections active in last 1h, bytes counted since first seen
+ tunnel transport included: 17K from 2 programs   v: leave out
+ /usr…tailscaled [T]     9K ██████          ━▶ 203.0.113.7             9K ██████
+
+ /usr…in/openvpn [T]     8K █████▋          ━▶ 203.0.113.8             8K █████▋
+
+ /usr/s…n/tailscaled     3K ███             ━▶ 198.51.100.9            3K ███
+
+────────────────────────────────────────────────────────────────────────────────
+
+
+
+
+
+ egress graph counts tunnel transport (v: leave out)
+ ↑↓:move →:open ←:close x:block t:win s/S:sort /:search e:graph T/K/E/U q:quit

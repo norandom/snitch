@@ -1,6 +1,7 @@
 // egress.go aggregates egress byte flows per source and destination for the egress graph,
 // and computes the logarithmic bar scale (1 KiB to largest flow) and eighth-cell bars. A
-// source is a program, or a program's rows of one origin (origin.go).
+// source is a program, or a program's rows of one origin (origin.go), or a program's tunnel
+// transport rows when the caller's store holds them (totals.go).
 //
 // Fail-safe implications: none on kernel egress. Pure data transformation over store entries.
 package table
@@ -33,7 +34,9 @@ type Dest struct {
 // Flow is one source of the egress graph: a program's aggregated egress bytes, rate, top
 // destinations, and the count and byte total of any remaining destinations. A program's rows
 // made without an event are a source of their own: the origin mark follows the program in
-// Sender and Dests is empty, because no destination was recorded for them.
+// Sender and Dests is empty, because no destination was recorded for them. A program's tunnel
+// transport rows are one too: Transport is set and Sender is the program's plain name, which
+// the egress graph marks to fit its column.
 type Flow struct {
 	Sender    clean.Safe
 	Total     uint64
@@ -41,6 +44,7 @@ type Flow struct {
 	Dests     []Dest
 	More      int
 	MoreBytes uint64
+	Transport bool
 }
 
 type destKey struct {
@@ -50,6 +54,7 @@ type destKey struct {
 
 type senderKey struct {
 	who, origin string
+	transport   bool
 }
 
 type senderFlow struct {
@@ -99,10 +104,10 @@ func groupFlows(s Store) []*senderFlow {
 	return out
 }
 
-// addFlow books one entry under its source: the program, or the program's rows of one origin.
+// addFlow books one entry under its source: the program, its rows of one origin, or its transport.
 func addFlow(bySender map[senderKey]*senderFlow, k Key, e api.Entry) {
 	lf := leaf{key: k, entry: e, last: parseLastSeen(e.LastSeen)}
-	key := senderKey{who: k.Who, origin: markedOrigin(e.Origin)}
+	key := senderKey{who: k.Who, origin: markedOrigin(e.Origin), transport: Transport(e)}
 	sf := bySender[key]
 	if sf == nil {
 		sf = &senderFlow{who: k.Who, newest: lf, dests: make(map[destKey]uint64)}
@@ -126,7 +131,7 @@ func flowSource(e api.Entry) bool {
 
 func compareSenders(a, b *senderFlow) int {
 	return cmp.Or(cmp.Compare(b.total, a.total), cmp.Compare(a.who, b.who),
-		cmp.Compare(a.newest.key.Origin, b.newest.key.Origin))
+		cmp.Compare(a.newest.key.Origin, b.newest.key.Origin), cmp.Compare(transportLast(a.newest.entry), transportLast(b.newest.entry)))
 }
 
 // Programs reports how many programs sent bytes in s. A program's rows without an event are
@@ -170,6 +175,7 @@ func buildFlow(sf *senderFlow, per int) Flow {
 		Dests:     dests,
 		More:      more,
 		MoreBytes: moreBytes,
+		Transport: Transport(sf.newest.entry),
 	}
 }
 

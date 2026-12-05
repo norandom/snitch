@@ -1,0 +1,19 @@
+ snitch | last 1h | 3 programs | sort: activity 10s | mode: monitor | /run/snitch/snitch.sock
+ EGRESS  last 1h   49K sent by 3 programs   bars: log scale
+ totals: connections active in last 1h, bytes counted since first seen
+ tunnel transport left out: 44K from tailscaled   v: include
+ firefox            42K ████████     2K/s ┳▶ 100.64.0.5             40K ███████▉
+                                          ┗▶ 100.64.0.6              2K █▌
+
+ curl                4K ███        512B/s ━▶ api.example.com         4K ███
+
+ tailscaled          3K ██▍               ━▶ contro…ailscale.com     3K ██▍
+
+────────────────────────────────────────────────────────────────────────────────
+
+
+
+
+
+
+ ↑↓:move →:open ←:close x:block t:win s/S:sort /:search e:graph T/K/E/U q:quit

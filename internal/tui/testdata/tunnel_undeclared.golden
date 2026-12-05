@@ -1,0 +1,24 @@
+ snitch | last 1h | 3 programs | sort: activity 10s | mode: monitor | /run/snitch/snitch.sock
+      connection                       last    sent    ok/denied  verdict
+ [ ]  > tailscaled [transport]           6s     12K          3/0  allow-monitor
+ [ ]  > firefox                          9s      4K          1/0  allow-monitor
+ [ ]  v /usr/sbin/tailscaled-dev        10s      4K          1/0  allow-monitor
+ [ ]  │ v IP Addresses [transport]      10s      4K          1/0  allow-monitor
+ [ ]  │ │ T [2001:d…:7334]:41641 udp    10s      4K          1/0  allow-monitor
+
+────────────────────────────────────────────────────────────────────────────────
+ path      /usr/sbin/tailscaled-dev › IP Addresses › [2001:db8:85a3::8a2e:370:7334]:41641 udp
+ program   tail…aled-dev  /usr/sbin/tailscaled-dev  [undeclared]
+ remote    -  addr 2001:db8:85a3::8a2e:370:7334  port 41641  udp
+ traffic   sent 4K  rate 0B/s  last allowed 10s  last denied -  tunnel transport
+ mode      monitor
+ rule      (none)
+
+────────────────────────────────────────────────────────────────────────────────
+
+
+
+
+
+
+ ↑↓:move →:open ←:close x:block t:win s/S:sort /:search e:graph T/K/E/U q:quit

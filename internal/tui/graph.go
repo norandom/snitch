@@ -54,7 +54,7 @@ func refreshGraphIfDue(m Model, now time.Time) Model {
 }
 
 func recomputeFlows(m Model, now time.Time) Model {
-	m.flows, m.flowsBytes, m.flowsAll = computeFlows(m.store)
+	m.flows, m.flowsBytes, m.flowsAll, m.carried = countFlows(m)
 	m.flowsAt = now
 	return m
 }
@@ -107,7 +107,7 @@ func graphData(m Model) ([]table.Flow, uint64, int) {
 	if !m.flowsAt.IsZero() {
 		return m.flows, m.flowsBytes, m.flowsAll
 	}
-	return computeFlows(m.store)
+	return computeFlows(countedStore(m))
 }
 
 func graphHeading(m Model, totalBytes uint64, totalProgs int) []Line {
@@ -122,7 +122,7 @@ func graphHeading(m Model, totalBytes uint64, totalProgs int) []Line {
 	return []Line{
 		{{Text: clean.Text(title), Style: Head}},
 		{{Text: clean.Text(sub), Style: Dim}},
-		{},
+		transportLine(m),
 	}
 }
 
@@ -197,7 +197,7 @@ func flowDestItems(f table.Flow) []destItem {
 }
 
 func flowSenderPrefix(f table.Flow, biggest uint64, lw, bw int) Line {
-	sender := padSafeRight(clean.Middle(f.Sender, lw-1), lw)
+	sender := padSafeRight(sourceLabel(f, lw-1), lw)
 	sizeStr := clean.Text(fmt.Sprintf("%6s ", clean.Size(f.Total)))
 	bar, barW := barSpans(table.Scale(f.Total, biggest), bw)
 	pad := clean.Text(strings.Repeat(" ", max(0, bw-barW)))

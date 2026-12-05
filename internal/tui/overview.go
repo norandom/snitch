@@ -121,14 +121,13 @@ func overviewTableRows(m Model, now time.Time, titleW int) []Line {
 		return lines
 	}
 	for i, r := range m.rows[m.top:min(len(m.rows), m.top+page)] {
-		lines[i] = renderTableRow(r, r.ID == m.cursor, now, titleW)
+		lines[i] = renderTableRow(markRow(m, r, titleW), rowSlot(m, r, titleW), r.ID == m.cursor, now, titleW)
 	}
 	return lines
 }
 
-func renderTableRow(r table.Row, cur bool, now time.Time, titleW int) Line {
+func renderTableRow(r table.Row, arrow string, cur bool, now time.Time, titleW int) Line {
 	mark := map[bool]clean.Safe{true: clean.Const("[x]"), false: clean.Const("[ ]")}[r.Blocked]
-	arrow := map[bool]string{true: map[bool]string{true: "v ", false: "> "}[r.Open], false: "  "}[r.HasKids]
 	prefix := clean.Text(strings.Repeat("│ ", r.Depth) + arrow)
 	title := clean.Join(prefix, clean.Middle(r.Title, max(1, titleW-clean.Width(prefix))))
 	title = clean.Join(title, clean.Text(strings.Repeat(" ", max(0, titleW-clean.Width(title)))))
@@ -164,8 +163,8 @@ func overviewDetail(m Model, now time.Time) []Line {
 		modeTxt = clean.Join(modeTxt, clean.Const(" (all allowed: "), r, clean.Const(")"))
 	}
 	remote, traffic := detailConnLines(m, row, now)
-	return append([]Line{{{Text: clean.Join(clean.Const(" path      "), rowDetailPath(m.rows, row)), Style: Plain}},
-		progLine, d.originOr(remote), traffic}, paneTail(m, row, modeTxt)...)
+	return tunnelPane(m, row, append([]Line{{{Text: clean.Join(clean.Const(" path      "), rowDetailPath(m.rows, row)), Style: Plain}},
+		progLine, d.originOr(remote), traffic}, paneTail(m, row, modeTxt)...))
 }
 
 func detailConnLines(m Model, row table.Row, now time.Time) (Line, Line) {

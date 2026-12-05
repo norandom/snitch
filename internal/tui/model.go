@@ -150,6 +150,8 @@ type Model struct {
 	flowsAll    int
 	flowsBytes  uint64
 	flowsAt     time.Time
+	transport   bool          // key v: tunnel transport counts in the graph's totals
+	carried     table.Carried // the transport summed with the graph's flows
 	snapAt      time.Time
 	lastKeyAt   time.Time
 	size        termSize

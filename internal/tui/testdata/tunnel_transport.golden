@@ -1,0 +1,24 @@
+ snitch | last 1h | 3 programs | sort: activity 10s | mode: monitor | /run/snitch/snitch.sock
+      connection                       last    sent    ok/denied  verdict
+ [ ]  > firefox                          6s     42K          5/0  allow-monitor
+ [ ]  v tailscaled [transport]           7s     47K         11/0  allow-monitor
+ [ ]  │ v IP Addresses [transport]       7s     44K          9/0  allow-monitor
+ [ ]  │ │ T 203.0.113.7:41641 udp        7s     44K          9/0  allow-monitor
+ [ ]  │ > controlplane.tailscale.com    36s      3K          2/0  allow-monitor
+ [ ]  > curl                            11s      4K         12/0  allow-rule
+────────────────────────────────────────────────────────────────────────────────
+ path      tailscaled › IP Addresses › 203.0.113.7:41641 udp
+ program   tailscaled  /usr/sbin/tailscaled  [undeclared]
+ remote    -  addr 203.0.113.7  port 41641  udp  tunnel transport
+ traffic   sent 44K  rate 2K/s  last allowed 7s  last denied -
+ mode      monitor
+ rule      (none)
+
+────────────────────────────────────────────────────────────────────────────────
+
+
+
+
+
+
+ ↑↓:move →:open ←:close x:block t:win s/S:sort /:search e:graph T/K/E/U q:quit

@@ -1,5 +1,5 @@
-// question_test.go: the seven verdicts in both scopes, each local prefix (IPv4, IPv6,
-// IPv4-mapped), an unparsable address, and the key forms.
+// question_test.go: the seven verdicts in both scopes, the tunnel classes, each local prefix
+// (IPv4, IPv6, IPv4-mapped), an unparsable address, and the key forms.
 package ask
 
 import (
@@ -150,5 +150,42 @@ func TestLocal(t *testing.T) {
 	}
 	if Local(netip.Addr{}) {
 		t.Fatal("zero Addr: Local = true, want false")
+	}
+}
+
+// tunnelAsks is the rule of 7.6 as the operator ruled it (2026-12-05), per verdict: whether
+// it asks in the All scope, in the Enforce scope, and whether the question says blocked. An
+// ordinary event, an inner one and one of any class other than exactly "transport" follow
+// ordinary; transport differs in one cell: allow-monitor asks in neither scope.
+var tunnelAsks = map[string]struct{ ordinary, transport [2]bool }{
+	"deny-default":  {[2]bool{true, true}, [2]bool{true, true}},
+	"allow-monitor": {[2]bool{true, false}, [2]bool{false, false}},
+	"allow-rule":    {},
+	"deny-rule":     {},
+	"allow-local":   {},
+	"allow-stale":   {},
+	"allow-kill":    {},
+}
+
+// TestFromTunnelTransportAllowedAsksNothing: transport allowed in monitor mode asks nothing,
+// blocked transport asks as an ordinary event in both scopes, every other class asks as
+// ordinary, and the class is not part of the key.
+func TestFromTunnelTransportAllowedAsksNothing(t *testing.T) {
+	classes := []string{"", api.TunnelInner, api.TunnelTransport, "bogus", "Transport", " transport", "transport\n"}
+	for verdict, want := range tunnelAsks {
+		for i, scope := range []Scope{All, Enforce} {
+			for _, class := range classes {
+				ev := event(verdict, "203.0.113.7")
+				ev.Tunnel, ev.TunnelVia = class, map[bool]string{true: "tailscale0"}[class == api.TunnelInner]
+				asks := want.ordinary[i]
+				if class == api.TunnelTransport {
+					asks = want.transport[i]
+				}
+				q, ok := From(ev, scope)
+				if ok != asks || (ok && (q.Blocked != (verdict == "deny-default") || q.Key != keyOf(event(verdict, "203.0.113.7")))) {
+					t.Fatalf("class %q %s scope %d: asks %v (blocked %v, key %+v), want asks %v", class, verdict, scope, ok, q.Blocked, q.Key, asks)
+				}
+			}
+		}
 	}
 }

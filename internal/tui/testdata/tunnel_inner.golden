@@ -1,0 +1,24 @@
+ snitch | last 1h | 3 programs | sort: activity 10s | mode: monitor | /run/snitch/snitch.sock
+      connection                       last    sent    ok/denied  verdict
+ [ ]  v firefox                          5s     42K          5/0  allow-monitor
+ [ ]  │ v IP Addresses                   5s     42K          5/0  allow-monitor
+ [ ]  │ │ I 100.64.0.5:443 tcp           5s     40K          4/0  allow-monitor
+ [ ]  │ │ I 100.64.0.6:8443 tcp         25s      2K          1/0  allow-monitor
+ [ ]  > tailscaled [transport]           6s     47K         11/0  allow-monitor
+ [ ]  > curl                            10s      4K         12/0  allow-rule
+────────────────────────────────────────────────────────────────────────────────
+ path      firefox › IP Addresses › 100.64.0.5:443 tcp
+ program   firefox  /usr/lib/firefox/firefox  [undeclared]
+ remote    -  addr 100.64.0.5  port 443  tcp  inner via tailscale0
+ traffic   sent 40K  rate 2K/s  last allowed 5s  last denied -
+ mode      monitor
+ rule      (none)
+
+────────────────────────────────────────────────────────────────────────────────
+
+
+
+
+
+
+ ↑↓:move →:open ←:close x:block t:win s/S:sort /:search e:graph T/K/E/U q:quit

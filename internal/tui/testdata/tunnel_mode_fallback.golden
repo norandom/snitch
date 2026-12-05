@@ -1,0 +1,24 @@
+ snitch | last 1h | 3 programs | sort: activity 10s | mode: monitor | /run/snitch/snitch.sock
+      connection                       last    sent    ok/denied  verdict
+ [ ]  > tailscaled [transport]           6s     12K          3/0  allow-monitor
+ [ ]  v firefox                          9s      4K          1/0  allow-monitor
+ [ ]  │ v IP Addresses                   9s      4K          1/0  allow-monitor
+ [ ]  │ │ I [fd7a:1…34:5678]:443 tcp     9s      4K          1/0  allow-monitor
+ [ ]  > /usr/sbin/tailscaled-dev        10s      4K          1/0  allow-monitor
+
+────────────────────────────────────────────────────────────────────────────────
+ path      firefox › IP Addresses › [fd7a:115c:a1e0::1234:5678]:443 tcp
+ program   firefox  /usr/lib/firefox/firefox  [undeclared]
+ remote    -  addr fd7a:115c:a1e0::1234:5678  port 443  tcp
+ traffic   sent 4K  rate 0B/s  last allowed 9s  last denied -
+ mode      monitor  tunnel inner via tailscale0
+ rule      allow example.org tcp/443 (/etc/snitch/rules.toml) (+1 more)
+ trace     npm › /usr/bin/bash
+────────────────────────────────────────────────────────────────────────────────
+
+
+
+
+
+
+ ↑↓:move →:open ←:close x:block t:win s/S:sort /:search e:graph T/K/E/U q:quit
