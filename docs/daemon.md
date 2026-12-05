@@ -246,13 +246,19 @@ Labels that can mislead:
   network, which are ordinary. Its bytes go to the row of its most recent event, so transport
   bytes can land on the STUN or LAN row and the reverse; with several peers on one socket, the
   bytes of all of them go to whichever peer's row had the latest event.
-- A row is keyed by program name, path, address, port and protocol, not by the executable's
-  identity. For a carrier the rules file does not name, a user who mounts their own binary over
-  the carrier's path in a private mount namespace (the kernel then reports the same path) and
-  sends to one of the carrier's peers (the API shows those to every local user) shares the
-  carrier's row: their ordinary events clear its class whenever they like, and their socket's
-  bytes count as transport whenever the carrier's event was the latest. They can do this only
-  towards the carrier's peers.
+- A row of a program the rules file does not name is keyed by the executable's identity as the
+  kernel reported it (`exe` on the wire) besides its path and destination. A user who mounts
+  their own binary over an unnamed carrier's path in a private mount namespace, so that the
+  kernel reports the carrier's path, gets rows of their own beside the carrier's: their events
+  change neither its class nor its counts, and their bytes count on their own rows, under the
+  class of their own events. The terminal UI lists both rows under the carrier's path, numbered.
+  What stays shared: processes of one executable file that report one path share its rows (a
+  user running the carrier's own file, which the list file's limits below name for listed
+  programs); a configured program's rows are keyed by its name and path, so the executables the
+  rules file joins under one name share them. The tray's questions about such a user's events,
+  the learned rules and the rules written from their rows name the path, and the daemon resolves
+  a rule's path in its own mount namespace: such a rule applies to the file at that path there
+  (the carrier's), not to the user's binary.
 - Tun holders are recognised by process id. A holder that exits stays a carrier for its id until
   the next scan, or for up to 60 s while scans are cut short; a process of the same executable
   that is given that id meanwhile is labelled transport.

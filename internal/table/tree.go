@@ -219,10 +219,9 @@ func midRows(pg *progGroup, parent RowID, open map[RowID]bool) ([]Row, map[RowID
 }
 
 func leafRows(leaves []leaf, parent RowID) []Row {
-	rows := make([]Row, 0, len(leaves))
-	for _, lf := range leaves {
-		id := tupleID("A", lf.key.Who, lf.key.Addr, lf.key.Proto, strconv.Itoa(int(lf.key.Port)), lf.key.Origin)
-		rows = append(rows, makeRow(id, parent, Address, 2, leafTitle(lf), false, false, []leaf{lf}))
+	rows, titles := make([]Row, 0, len(leaves)), leafTitles(leaves)
+	for i, lf := range leaves {
+		rows = append(rows, makeRow(leafID(lf.key), parent, Address, 2, titles[i], false, false, []leaf{lf}))
 	}
 	slices.SortFunc(rows, compareRow)
 	return rows
@@ -282,7 +281,8 @@ func tupleID(prefix string, parts ...string) RowID {
 
 func compareLeaf(a, b leaf) int {
 	return cmp.Or(b.last.Compare(a.last), cmp.Compare(a.key.Who, b.key.Who),
-		cmp.Compare(a.key.Addr, b.key.Addr), cmp.Compare(a.key.Proto, b.key.Proto), cmp.Compare(a.key.Port, b.key.Port))
+		cmp.Compare(a.key.Addr, b.key.Addr), cmp.Compare(a.key.Proto, b.key.Proto), cmp.Compare(a.key.Port, b.key.Port),
+		cmp.Compare(a.key.Exe, b.key.Exe))
 }
 
 func compareRow(a, b Row) int {

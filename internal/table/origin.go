@@ -11,6 +11,10 @@
 package table
 
 import (
+	"cmp"
+	"slices"
+	"strconv"
+
 	"github.com/norandom/snitch/internal/api"
 	"github.com/norandom/snitch/internal/ask"
 	"github.com/norandom/snitch/internal/clean"
@@ -76,4 +80,39 @@ func leafTitle(lf leaf) clean.Safe {
 		return mark
 	}
 	return addrTitle(lf.key)
+}
+
+// leafID is an address row's id: its key's parts, and its executable when the row has one, so
+// two executables' rows of one title are two rows and a row without the fact keeps its old id.
+func leafID(k Key) RowID {
+	parts := []string{k.Who, k.Addr, k.Proto, strconv.Itoa(int(k.Port)), k.Origin}
+	if k.Exe != "" {
+		parts = append(parts, k.Exe)
+	}
+	return tupleID("A", parts...)
+}
+
+// leafTitles are the titles of the address rows of one parent. Rows that would read the same
+// (two executables outside the rules file that report one path to one destination, which the
+// daemon keeps apart by their executable) end in " #1", " #2" and so on, numbered in the order
+// of their executables, so a redraw keeps each number on its row while the rows stay the same;
+// a title no other row has is unchanged. The number comes last, where a cut in the middle of a
+// long title keeps it.
+func leafTitles(leaves []leaf) []clean.Safe {
+	titles := make([]clean.Safe, len(leaves))
+	same := map[clean.Safe][]int{}
+	for i, lf := range leaves {
+		titles[i] = leafTitle(lf)
+		same[titles[i]] = append(same[titles[i]], i)
+	}
+	for _, idx := range same {
+		if len(idx) < 2 {
+			continue
+		}
+		slices.SortFunc(idx, func(a, b int) int { return cmp.Compare(leaves[a].key.Exe, leaves[b].key.Exe) })
+		for n, i := range idx {
+			titles[i] = clean.Join(titles[i], clean.Text(" #"+strconv.Itoa(n+1)))
+		}
+	}
+	return titles
 }

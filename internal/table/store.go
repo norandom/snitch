@@ -16,12 +16,13 @@ import (
 )
 
 // Key identifies one connection entry in the store: Who (program name, or executable path
-// when the program is "unknown"), destination address, protocol, port, and the Origin of a
-// row the daemon made without an event (empty for an event's row).
+// when the program is "unknown"), destination address, protocol, port, the Origin of a
+// row the daemon made without an event (empty for an event's row), and the Exe the daemon keys
+// a program outside the rules file by (empty for others and from a daemon without the fact).
 type Key struct {
 	Who, Addr, Proto string
 	Port             uint16
-	Origin           string
+	Origin, Exe      string
 }
 
 // KeyOf returns the store key for an API entry.
@@ -36,6 +37,7 @@ func KeyOf(e api.Entry) Key {
 		Proto:  e.Protocol,
 		Port:   e.Port,
 		Origin: e.Origin,
+		Exe:    e.Exe,
 	}
 }
 

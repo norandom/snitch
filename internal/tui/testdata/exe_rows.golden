@@ -1,0 +1,24 @@
+ snitch | last 1h | 2 programs | sort: activity 10s | mode: monitor | /run/snitch/snitch.sock
+      connection                       last    sent    ok/denied  verdict
+ [ ]  v /usr/sbin/tailscaled             7s     64K          6/0  allow-monitor
+ [ ]  │ v IP Addresses [transport]       7s     64K          6/0  allow-monitor
+ [ ]  │ │ T 203.0.113.7:41641 udp #1     7s     44K          3/0  allow-monitor
+ [ ]  │ │   203.0.113.7:41641 udp #2     8s     20K          3/0  allow-monitor
+ [ ]  > curl                            11s      4K         12/0  allow-rule
+
+────────────────────────────────────────────────────────────────────────────────
+ path      /usr/sbin/tailscaled › IP Addresses › 203.0.113.7:41641 udp #2
+ program   tailscaled  /usr/sbin/tailscaled  [undeclared]
+ remote    -  addr 203.0.113.7  port 41641  udp
+ traffic   sent 20K  rate 0B/s  last allowed 8s  last denied -
+ mode      monitor
+ rule      (none)
+
+────────────────────────────────────────────────────────────────────────────────
+
+
+
+
+
+
+ ↑↓:move →:open ←:close x:block t:win s/S:sort /:search e:graph T/K/E/U q:quit
