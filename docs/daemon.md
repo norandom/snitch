@@ -30,6 +30,42 @@ Programs are paths or globs, resolved to the executable's identity; rules are pr
 reloaded within 5 s of a change, executables are checked every 10 s, `SIGHUP` reloads at once;
 a broken file keeps the previous rules.
 
+## Program identity
+
+A program is matched by its executable's identity: the device number of the filesystem's
+superblock and the file's inode number, the pair the kernel program reads from the running
+process. Two different files can have the same pair:
+
+- **btrfs**: all subvolumes of one btrfs filesystem share the device, each numbers its inodes
+  anew, and an unprivileged user can create a subvolume in a directory they can write to.
+- **overlayfs** whose layers are on several filesystems, mounted with `xino=off`: files of two
+  layers keep their own inode numbers under the overlay's one device (the kernel's
+  `Documentation/filesystems/overlayfs.rst`, "Inode properties"). When the mount table does not
+  show `xino`, the kernel's built-in default applies, and the check cannot tell which.
+- **a reused inode number**: a deleted executable's number can be given to a new file on the
+  same filesystem, until the next resolution (every 10 s) sees the change.
+
+So where a configured executable is on such a filesystem, a local user of this host can make
+another binary pass as that program and get its rules. This has been worked out from the
+kernel source and the project's code, not demonstrated end to end. Making the subvolume part
+of the identity is tracked as `identity-subvolume`.
+
+`snitchd check` prints a warning per affected program on stderr (ten at most, then a count),
+and the daemon logs the same lines when it loads the rules. The exit status of `check` does
+not change, verdicts do not change, and the daemon keeps running. For a host with `/` and
+`/home` as subvolumes of one btrfs filesystem:
+
+```
+snitchd check: warning: curl: on btrfs at /, /home: another file can carry this program's identity (btrfs subvolumes share one device and each numbers its inodes anew)
+snitchd check: warning: on these filesystems a local user of this host can make another binary pass as these programs and get their rules; verdicts are unchanged and the daemon keeps running; keep user-writable space off these filesystems (docs/daemon.md, "Program identity"; tracked as identity-subvolume)
+```
+
+"may" instead of "can" means the mount table cannot tell (an overlay at the kernel's default
+`xino`, or one whose layers are not in this mount namespace). The reused inode number is not
+detected. What to do today: keep space that other users can write to (home directories,
+`/tmp`, anything they can create subvolumes in) off the filesystem that holds the configured
+executables, or keep those executables on a filesystem such as ext4 or xfs.
+
 ## Fail-safes
 
 Fail-safes live in the kernel program, not in rules: the local network is always allowed,

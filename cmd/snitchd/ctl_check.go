@@ -52,7 +52,8 @@ func (c *ctl) checkFlags(args []string) (path string, code int, done bool) {
 
 // checkRules is the verb's work: Load, Resolve and Encode as the daemon's loadRules does, with
 // a missing file refused instead of read as empty. Resolver warnings (the mountinfo fallback)
-// go to stderr like the refusals; the summary and the unresolved lines are the stdout.
+// and the identity warning go to stderr like the refusals; the summary and the unresolved lines
+// are the stdout.
 func (c *ctl) checkRules(path string) int {
 	contract.Require(path != "", "check: empty rules path")
 	contract.Require(c.out != nil && c.errw != nil, "check: incomplete writers")
@@ -71,6 +72,9 @@ func (c *ctl) checkRules(path string) int {
 	_, _ = fmt.Fprintln(c.out, summary(&snapshot{res: res, ent: rules.Encode(res)}))
 	for _, u := range res.Unresolved {
 		_, _ = fmt.Fprintln(c.out, unresolvedLine(u))
+	}
+	for _, line := range identityWarning(res) {
+		_, _ = fmt.Fprintf(c.errw, "snitchd check: %s\n", line)
 	}
 	return exitOK
 }

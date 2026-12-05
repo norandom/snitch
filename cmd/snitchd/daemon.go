@@ -90,7 +90,7 @@ func startup(cfg config) (*daemon, error) {
 		return nil, fmt.Errorf("rules: %w", err)
 	}
 	d.st.publish(snap)
-	fmt.Println(summary(snap))
+	announce(nil, snap, true, 0, d.log)
 	if err := d.attach(); err != nil {
 		return nil, err
 	}

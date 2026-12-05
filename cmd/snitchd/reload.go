@@ -3,7 +3,9 @@ package main
 import (
 	"context"
 	"fmt"
+	"maps"
 	"os"
+	"slices"
 	"sync"
 	"syscall"
 	"time"
@@ -112,7 +114,7 @@ func (r *reloader) reload(full bool) bool {
 	if r.after != nil {
 		r.after(next)
 	}
-	fmt.Println(summaryWith(next, r.compiledCount()))
+	announce(cur, next, full, r.compiledCount(), r.log)
 	return true
 }
 
@@ -136,13 +138,28 @@ func (r *reloader) next(cur *snapshot, full bool) (*snapshot, rules.Changes, err
 }
 
 // reresolve keeps the parsed file (and its startup record) and only looks at the executables
-// again.
+// again; the identity warning is computed again only when the executables changed.
 func reresolve(cur *snapshot, notice func(string)) (*snapshot, error) {
 	res, err := rules.Resolve(cur.res.File, rules.OSFS(notice))
 	if err != nil {
 		return nil, err
 	}
-	return &snapshot{res: res, ent: rules.Encode(res), rulesErr: cur.rulesErr}, nil
+	identity := cur.identity
+	if !maps.Equal(cur.res.Programs, res.Programs) {
+		identity = identityWarning(res)
+	}
+	return &snapshot{res: res, ent: rules.Encode(res), rulesErr: cur.rulesErr, identity: identity}, nil
+}
+
+// announce prints the summary of a published snapshot and logs its identity warning on a full
+// load, or when a re-resolve changed it: once per load, not on every pass.
+func announce(prev, next *snapshot, full bool, compiled int, log func(string)) {
+	fmt.Println(summaryWith(next, compiled))
+	if full || prev == nil || !slices.Equal(prev.identity, next.identity) {
+		for _, line := range next.identity {
+			log(line)
+		}
+	}
 }
 
 // watchFile polls every path in r.paths and reloads fully when one changed (or appeared or

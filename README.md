@@ -226,6 +226,7 @@ snitch is built around that not happening:
 | Unknown programs, in monitor mode | Allowed and shown. Only deny by default blocks what no rule covers. |
 | Inbound connections | Not in scope. Use nftables or your distribution's firewall for those. |
 | Rules by name | Names come from the machine's plain DNS answers (UDP port 53). With DNS over HTTPS or TLS, or `/etc/hosts`, write rules by address. |
+| A local user faking a configured program | On btrfs (and some overlay mounts) a local user can give another binary a configured program's identity and so its rules. `snitchd check` and the daemon's log warn when your configured programs are on such a filesystem; see [Program identity](docs/daemon.md#program-identity). |
 | Another program running as you | It can write rules through the daemon like you can: writes are authorised by user today. Hardening this (`write-gate`) is the next planned change. |
 
 Popups in the terminal (`watch`, `ask`) and the process chain behind a connection are

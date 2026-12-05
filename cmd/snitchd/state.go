@@ -26,6 +26,7 @@ type snapshot struct {
 	res      *rules.Resolved
 	ent      rules.Entries
 	rulesErr error
+	identity []string // identityWarning's lines for res: for the operator, never read for a map or a verdict
 }
 
 // state hands the current snapshot to the event pump without locks. onPublish, set once
@@ -105,7 +106,7 @@ func loadRules(path, overlay string, notice func(string)) (*snapshot, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &snapshot{res: res, ent: rules.Encode(res), rulesErr: overlayErr}, nil
+	return &snapshot{res: res, ent: rules.Encode(res), rulesErr: overlayErr, identity: identityWarning(res)}, nil
 }
 
 // mergeOverlay lays the overlay file over base. No overlay path or no file: base unchanged.
