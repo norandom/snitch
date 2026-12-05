@@ -1152,3 +1152,58 @@ Rules for this spec:
   sorting problems by line number; the api guard keying functions by receiver; the
   load-sensitive `internal/api` `TestEmitNeverBlocks`. Decision before increment 6: inner
   must not replace a destination's location (6.2), or the map is empty with an exit node.
+- INCREMENT 5, AFTER ITS CLOSE (2026-12-05 to 06; each item reviewed before the push).
+  Follow-ups from the task reviews (25dae1a, 7550243, b499ca0, 4e60e23): a tunnel scan reads
+  the mount table once (`rules.ScanIdentity`, used by the tunnel scan only; rule loading
+  still uses `FS.Identity`, shown identical to before by a differential over 276 real
+  paths, 5,796 table and path pairs and 1.44M fuzz runs); 259 reads per scan became 1 with
+  256 path entries. No cross-scan cache: mount ids are reused. New residual, in the code's
+  comment: a mount unmounted during a scan whose id is reused answers with the old device;
+  it can change a carrier or a count in the display, never a verdict. Tunnel list problems
+  are ordered configuration first, by line number, then observations. Both class-reader
+  guards (`internal/api`, `cmd/snitchd`) no longer lose a second function of one key.
+  The root step (c6c2bc8, 65a6d8b, 3ef8f4c, 9803e07, 5bd27aa, 1e3446a, 7d3c5a9, e453f1b,
+  a92e505, a599c65; five review rounds, one reviewer; lint set green on a599c65):
+  `scripts/tunnel-check.sh`, called from `scripts/root-checks.sh`, monitor mode only.
+  T1 the SameNetns root test as root, its host-namespace interfaces seen created and gone.
+  T2 the `tunnels` status (passes with no tunnel). T3 a synthetic tun the script makes
+  (`snitcht<n>`, the kernel picks the name; address 198.51.100.1/32 and route
+  198.51.100.0/24 only; a root python3 helper holds it): the helper sends nothing until the
+  status's `held` and `interfaces` name the device, then every later event is judged: its
+  UDP to .7:41641 transport, its :53 and :3478 unmarked, another program's connect to .9:9
+  inner via the device the kernel routes it through, verdicts equal to a control sent
+  before the device existed, `slow`/`overBudget` 0, `event_lost` unchanged, rows classed.
+  T4 Tailscale when tailscaled holds `tailscale0` (skip line otherwise; with an exit node
+  T3.5 is inner via `tailscale0` and does not exercise the synthetic device). T5
+  `tui-check.sh --tunnel`: row marks, pane class, the graph line before and after `v`. T6
+  device and routes gone. The run of the build under test is 180 s. The step deletes only
+  what it made (name and ifindex from the helper's `created` line), ends only processes
+  matching pid, executable, uid and start time, and refuses when the prefix is in use
+  (route, address or policy rule). The RESULT line names what was skipped or not asserted.
+  Selftests (26 hand-written cases, each held to its failing check ids; the owners
+  selftest, which nothing ran before) run under `go test ./...`.
+  DEFECTS OF `root-checks.sh` FOUND BY THE REVIEWS, some older than this step, now fixed:
+  (1) Ctrl-C or TERM ran the cleanup and the script went on; (2) HUP and a closed output
+  pipe (`| tee` after a dropped session) ended it with NO cleanup: the production service
+  stayed stopped; (3) the cleanup wrote the kill switch back to 0 unless it had read a 1
+  at the start, so it could clear a kill switch the operator set during a run (fail-safe
+  4; since 2026-11-25). As built: INT, TERM, HUP and PIPE end the script through `restore`,
+  which ignores further signals, ends the run's daemons, starts the service (bounded,
+  loud line if not confirmed), reads the kill switch, and only then writes; the kill map
+  is NEVER written by the checks (no daemon version writes or resets it either: read at
+  HEAD, v1.3.0, v1.0.0, v0.4.0), a change during the run is reported and left. Not
+  coverable: SIGKILL of the script (the service stays stopped until `systemctl start
+  snitchd` or a reboot). `api-check.sh` and `tui-check.sh` clean up on the same signals.
+  The last commit (a599c65: the kill-switch read moved after the service start; a header
+  line) is the controller's, applied from the reviewer's two optional points and checked
+  by syntax, shellcheck and the selftests only.
+  NEVER RUN FOR REAL: real root, real sudo's signal relay, real `bpftool` output (the
+  kill-switch parser was written from bpftool's source), a real daemon, a real tunnel, the
+  TUI check against a real daemon. OPERATOR RUN PENDING, over a remote session inside tmux:
+  `cd ~/Source/snitch && git pull && tmux new -s root-checks`, then `sudo
+  scripts/root-checks.sh --at a599c65 2>&1 | tee ~/root-checks.log`. It closes the root
+  test of 5.1, the root step of 5.3 (Tailscale part only where tailscaled is logged in)
+  and the look at the marks in the terminal UI. If it fails, look first at T5's lines from
+  `tui.log`, then T3.1's tunnels line and held wait, T3.8's bytes, T2.3's problems, and the
+  `== restore` line with the two kill-switch readings.
+  Still queued: the executable's identity in the API row key (the shared-row forgery).

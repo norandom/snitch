@@ -12,8 +12,12 @@ counting and marks, and the tray's question rule. 23 of 52 sub-tasks are ticked.
 at the end of `tasks.md` hold the wire format, every limit, the operator's ruling on the
 question rule, the pending root runs and the queued follow-ups. Git rule from the operator
 (2026-12-05): no branches or worktrees; commit into `main` and push; releases are tags.
-Nothing of increment 5 has run against a real tunnel or as real root yet. Next: the
-operator's root runs, then increment 4 or 6 (6 needs the decision named in the notes).
+Nothing of increment 5 has run against a real tunnel or as real root yet. Since its close
+(2026-12-06): the review follow-ups and the root step `scripts/tunnel-check.sh` are pushed,
+and `scripts/root-checks.sh` no longer goes on after Ctrl-C, no longer leaves the service
+stopped on HUP or a closed output pipe, and never writes the kill switch (see the last note
+in `tasks.md`). Run the root checks inside tmux over a remote session. Next: the operator's
+root run, the shared-row fix, then increment 4 or 6 (6 needs the decision named in the notes).
 
 ## 0. Update, later on 2026-11-29 (read before the sections below)
 
