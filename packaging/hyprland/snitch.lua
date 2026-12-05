@@ -1,10 +1,13 @@
--- snitch for Hyprland 0.57 and later (the Lua syntax). For 0.53 use snitch.conf.
+-- snitch for Hyprland in the Lua syntax: for 0.57 and later, which read only
+-- Lua; 0.55 and 0.56 read either syntax. Before 0.57 use snitch.conf.
 --
 -- Include this file once, from ~/.config/hypr/hyprland.lua:
---   require("/usr/share/snitch/hyprland/snitch")
--- Every Hyprland session after that starts the question watcher. This file is
+--   pcall(require, "/usr/share/snitch/hyprland/snitch")
+-- Every Hyprland session after that starts the question watcher. pcall keeps
+-- the rest of your configuration running if this file is gone, for example
+-- after the package is removed (a plain require would stop it). This file is
 -- replaced on package upgrades: to change it, copy it into ~/.config/hypr/
--- and require your copy instead.
+-- and pcall-require your copy instead.
 
 -- The terminal that shows a question. It must give its window the class
 -- snitch-ask, because the window rule below floats and centres that class.
