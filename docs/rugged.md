@@ -71,13 +71,16 @@ main. The script, and nothing else:
    `tailscale0`, and that check then does not exercise the synthetic device (the output says
    so). Then the terminal UI's marks and the egress graph's transport line; Tailscale's tunnel
    when tailscaled holds `tailscale0` (a skip line without it, not a failure); the device and
-   its route gone afterwards. Its `RESULT` line names every part it skipped. `go test ./...`
+   its route gone afterwards. Its `RESULT` line names every part it skipped or did not assert, and
+   the T3.5 check when an exit node kept it off the synthetic device. `go test ./...`
    replays the owners and tunnel checks over hand-written API replies in the daemon's shapes
    (`scripts/*-check-fixtures`, `scripts/selftest_test.go`), without root; none was captured
    from a daemon.
 
 It never enters enforce mode. If `snitchd.service` is active it is stopped for the run and
-started again afterwards; the kill switch value found at the start is restored on exit.
+started again afterwards; the kill switch value found at the start is restored on exit. An
+interrupt, a TERM or a HUP (the terminal or the SSH session gone) ends the script after that
+restore, once: further signals during it are ignored.
 On a host without an active BPF LSM it runs only the DNS tests and the tunnel root test. Exit 0 means every step
 that ran passed.
 

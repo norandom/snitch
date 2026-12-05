@@ -34,7 +34,8 @@
 #      something it waits for does not come). A failed owners setup fails that step; the monitor
 #      run goes on. Never enforce mode. If snitchd.service is active it is stopped for the runs
 #      (that only detaches the programs: everything is allowed meanwhile) and started again after.
-#      The kill switch value found at the start is restored on exit.
+#      The kill switch value found at the start is restored on exit. INT, TERM and HUP end the
+#      script after that restore, which ignores further signals: it runs once, whole.
 # exit 0 every step that ran passed, 1 a step failed, 2 usage or not run through sudo
 set -u
 at="" repo="" previous=""
@@ -56,17 +57,38 @@ case "$(stat -c %a /tmp)" in
   1777) ;;
   *) echo "/tmp is mode $(stat -c %a /tmp), not 1777; restore it first: sudo chmod 1777 /tmp"; exit 2 ;;
 esac
-# An interrupt or a TERM ends the script: its EXIT trap (the worktree's, later restore) runs, and
-# nothing after it. (Until desktop-split's tunnel step, restore was also the INT and TERM trap, and
-# the script went on after it ran.)
-trap 'exit 130' INT
-trap 'exit 143' TERM
+# Signals: an interrupt, a TERM or a HUP (the operator's terminal or SSH/RDP session gone) ends
+# the script, and its EXIT trap runs: first early (the worktree, the build), from step 3 on
+# restore. Each starts by ignoring further signals, so a second Ctrl-C cannot cut restore short
+# before the service and the kill switch are back. (Until desktop-split's tunnel step restore was
+# the INT and TERM trap itself and the script went on after it ran; HUP ended it with no cleanup.)
+# hold_signals/release_signals bracket a background start and the assignment of its pid: a signal
+# in between is acted on once the pid is known, so the trap can end that child.
+wt="" repo_main=$repo bin=""
+# shellcheck disable=SC2329  # invoked through the trap
+early() {
+  trap '' INT TERM HUP
+  [ -n "$bin" ] && rm -f "$bin"
+  [ -n "$wt" ] && sudo -u "$user" git -C "$repo_main" worktree remove --force "$wt"
+}
+release_signals() {
+  trap 'exit 130' INT
+  trap 'exit 143' TERM
+  trap 'exit 129' HUP
+  [ -z "${pending:-}" ] || exit "$pending"
+}
+hold_signals() {
+  pending=""
+  trap 'pending=130' INT
+  trap 'pending=143' TERM
+  trap 'pending=129' HUP
+}
+trap early EXIT
+release_signals
 if [ -n "$at" ]; then
-  wt=$(sudo -u "$user" mktemp -d /tmp/root-checks.XXXXXX)
-  sudo -u "$user" git -C "$repo" worktree add -q --detach "$wt" "$at" || { echo "no such revision: $at"; exit 2; }
-  # shellcheck disable=SC2064  # expand now: the paths are fixed for this run
-  trap "sudo -u '$user' git -C '$repo' worktree remove --force '$wt'" EXIT
-  repo_main=$repo
+  wtd=$(sudo -u "$user" mktemp -d /tmp/root-checks.XXXXXX)
+  sudo -u "$user" git -C "$repo" worktree add -q --detach "$wtd" "$at" || { rmdir "$wtd"; echo "no such revision: $at"; exit 2; }
+  wt=$wtd
   repo=$wt
 fi
 cd "$repo" || exit 2
@@ -90,10 +112,13 @@ fi
 echo "== 2 DNS root tests"
 if scripts/dns-progtest.sh; then echo "RESULT dns-progtest PASS"; else echo "RESULT dns-progtest FAIL"; rc=1; fi
 tunnel="$repo/scripts/tunnel-check.sh"
-# tunnel-check prints its own RESULT line (with what it skipped); here only when it could not run
+# tunnel-check prints its own RESULT line on every exit it can trap (with what it skipped); here
+# one only when it could not: a refusal (2), no script to run (126, 127) or a signal it cannot
+# trap (SIGKILL and the like).
+no_result() { case $1 in 2|126|127|131|132|134|136|137|139|141|142) return 0 ;; esac; return 1; }
 "$tunnel" gotest; trc=$?
 [ "$trc" -eq 0 ] || rc=1
-[ "$trc" -lt 2 ] || echo "RESULT tunnel-root-test FAIL: exit $trc (refused or not run; the lines above say why)"
+no_result "$trc" && echo "RESULT tunnel-root-test FAIL: exit $trc (refused or killed; the lines above say why)"
 
 if ! grep -qw bpf /sys/kernel/security/lsm; then
   echo "== 3 SKIPPED: bpf is not in the active LSM list here; run this script on the dev VM"
@@ -127,6 +152,7 @@ psock=$sockdir/prev.sock
 pstatus=/tmp/snitchd-ch-prev.status
 # shellcheck disable=SC2329  # invoked through the trap
 restore() {
+  trap '' INT TERM HUP
   [ -n "${dpid:-}" ] && kill "$dpid" 2>/dev/null
   [ -n "$ppid_d" ] && kill "$ppid_d" 2>/dev/null
   [ -n "$odir" ] && [ -d "$odir" ] && sudo -u "$user" -H "$owners" stop -d "$odir"
@@ -141,9 +167,9 @@ restore() {
   [ -n "$prevtmp" ] && rm -f "$prevtmp"
   [ -n "$clientdir" ] && rm -rf "$clientdir"
   [ -n "$pwt" ] && [ -d "$pwt" ] && sudo -u "$user" git -C "$repo" worktree remove --force "$pwt"
-  [ -n "${wt:-}" ] && sudo -u "$user" git -C "$repo_main" worktree remove --force "$wt"
+  [ -n "$wt" ] && sudo -u "$user" git -C "$repo_main" worktree remove --force "$wt"
 }
-trap restore EXIT   # INT and TERM exit (above), so restore runs once, on the way out
+trap restore EXIT   # INT, TERM and HUP exit (above), so restore runs once, on the way out
 
 # counters <socket>: "<decisions> <event_lost> <version>" from the daemon's status, read as you;
 # -1 for a counter the daemon does not serve. Exit 1 without a reply.
@@ -219,8 +245,10 @@ else
 fi
 if [ -n "$prevbin" ] && [ -n "$clientdir" ]; then
   echo "== 3a previous release $("$prevbin" -version 2>/dev/null || echo "$prevbin"): bounded monitor run under the client load"
+  hold_signals
   "$prevbin" -mode monitor -duration 40s -api "$psock" -status "$pstatus" &
   ppid_d=$!
+  release_signals
   i=0; while [ ! -S "$psock" ] && [ $i -lt 50 ]; do sleep 0.2; i=$((i+1)); done
   if [ -S "$psock" ]; then
     load previous "$psock" && prev_dec=$load_dec prev_lost=$load_lost
@@ -239,8 +267,10 @@ if odir=$(sudo -u "$user" mktemp -d /tmp/snitch-owners.XXXXXX) && [ -n "$odir" ]
 else
   echo "RESULT owners-check FAIL: setup failed (the monitor run goes on without the owners step)"; rc=1
 fi
+hold_signals
 "$bin" -mode monitor -duration "${run_s}s" -api "$sock" -status "$status_file" &
 dpid=$!
+release_signals
 i=0; while [ ! -S "$sock" ] && [ $i -lt 50 ]; do sleep 0.2; i=$((i+1)); done
 [ -S "$sock" ] || { echo "RESULT monitor-run FAIL: no API socket"; exit 1; }
 echo "RESULT monitor-run started (pid $dpid)"
@@ -267,11 +297,11 @@ if [ "$owners_on" = yes ]; then
 fi
 # The tunnel step, monitor mode as everything here: run as root (it holds a tun device), the API
 # read as you; it ends its processes and its interface itself, the trap's `stop` is the backstop.
-# It prints its own RESULT line, which names every part it skipped and why.
+# It prints its own RESULT line, which names every part it skipped or did not assert and why.
 if tdir=$(mktemp -d /tmp/snitch-tunnel.XXXXXX); then
   "$tunnel" run -d "$tdir" -s "$sock" -u "$user"; trc=$?
   [ "$trc" -eq 0 ] || rc=1
-  [ "$trc" -lt 2 ] || echo "RESULT tunnel-check FAIL: exit $trc (refused or not run; the lines above say why)"
+  no_result "$trc" && echo "RESULT tunnel-check FAIL: exit $trc (refused or killed; the lines above say why)"
 else
   echo "RESULT tunnel-check FAIL: no state directory"; rc=1
 fi
