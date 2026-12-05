@@ -133,7 +133,7 @@ When the daemon later reports `active` (for example after a reboot and daemon re
 | `resort` | `[10, 20]` | Activity re-sort intervals in whole positive seconds, cycled by `s`. |
 | `trial` | `"10m"` | Duration for `T` and `snitch default deny`; bounded to `1m`..`1h`. |
 
-Popup keys from the retired Python client (`temporary`, `snooze`, `session`, `terminal`) and unknown keys are ignored without error.
+The keys of the terminal question (`terminal`, a list of strings; `temporary` and `snooze`, durations from `1m` to `24h`; `charset`, `auto` or `ascii`) are read, for verbs this release does not have yet. A value of the wrong shape for one of them, such as the retired Python client's `terminal = "foot ..."` string or `snooze = "1d"`, does not stop `snitch`, `snitch egress` or `snitch default`: the key keeps its default. `session` and unknown keys are ignored without error.
 
 ## Exit Codes
 
