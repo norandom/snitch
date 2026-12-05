@@ -398,7 +398,7 @@ Rules for this spec:
   - _Requirements: 3.3, 3.5, 11.5_
 
 - [ ] 5. Increment 5: tunnel transport
-- [ ] 5.1 Recognising tunnel carriers
+- [x] 5.1 Recognising tunnel carriers
   - The package's state, classification and facts, with the real process-table reader
     written here behind an injected seam: a program holding
     a tunnel device is a carrier; so is a program named in the operator's list (same
@@ -959,3 +959,62 @@ Rules for this spec:
   nothing about a heavy load; and the `LOAD previous` line prints `snitchd dev`, not the tag
   the previous build came from (a plain build has no version linked in), so the output
   alone does not show which release was compared. Both are limits of the step, queued.
+- 5.1 (2026-12-05, d63a02e; four rounds, one reviewer who attacked each round; the pipeline's
+  lint set green on the commit). The package
+  `internal/tunnel` (carriers.go, proc.go, list.go, netns.go, resolve.go, listcheck.go: the
+  split is forced by the 300-line cap). Three forgeries found in review and closed, each
+  with a test: a listed path forged by a bind mount in a private mount namespace (the
+  listed file must be the file the process runs), a tun descriptor of a device made in a
+  private network namespace and passed over SCM_RIGHTS (a tun descriptor is evidence only
+  when its device lives in the daemon's network namespace: `pidfd_getfd` +
+  `TUNGETDEVNETNS`; this is a CONTROLLER DECISION that changes the design's evidence model),
+  and a name entry forged by a host symlink or a user-mounted image (`RESOLVE_NO_SYMLINKS`;
+  a name entry lists only a sealed file: root-owned, one link, not group- or other-writable,
+  on a mount without nosuid). Departures from design.md: `Classify` takes a `Flow` with the
+  pid (keying tun evidence on the executable alone would make every python3 a carrier);
+  `Facts` has no `Note` (5.2's routes.go exposes its own); no `Carrier(exe)`.
+  Surface for 5.2-5.4: `Class`/`Ordinary`/`Transport`; `Exe` (= `tunnel.Exe(rules.ExeKey)`);
+  `Flow{Exe,Pid,Addr,Proto,Port}`; `Sources{Table,Identity,Resolve}`;
+  `ProcReader{Root,Open,Now}` + `ProcTable`; `OpenHolder`; `ProcIdentity`; `ResolvePlain`;
+  `Scan(Sources, List) *State` (a nil State classifies everything Ordinary);
+  `State.Classify(Flow)`; `State.Facts() Facts{Carriers,Interfaces,Problems,Partial}`;
+  `List`, `ParseList`, `LoadList`, `OpenList`.
+  The real check has run only under mapped root (`unshare -rn`). OPERATOR RUN PENDING on the
+  dev VM: `sudo env "PATH=$PATH" go test -tags root -count=1 -v -run SameNetns
+  ./internal/tunnel` (creates `snitch<pid>` in the host namespace and a forged `tailscale0`
+  in a child namespace; both go when the test closes them).
+  LIMITS 5.3 MUST DOCUMENT in `docs/daemon.md` and honour in the daemon:
+  1. An unprivileged daemon, or any daemon under Yama ptrace_scope 3, recognises no tun
+     holder; a non-dumpable holder (OpenVPN after `--user`) needs CAP_SYS_PTRACE; then only
+     listed programs are carriers.
+  2. A carrier whose tun device lives in another network namespace (a container's own VPN)
+     and processes in other mount namespaces are ordinary: they still double-count.
+  3. Kernel WireGuard and OpenVPN DCO hold no tun descriptor and are never carriers (5.2's
+     note names kernel WireGuard).
+  4. Tailscale with userspace networking is a carrier only when listed; its DERP relay over
+     TCP 443 stays ordinary unless listed `tcp`, which also marks its control plane.
+  5. Ports 53 and 3478 are never transport; LAN peers are ordinary.
+  6. Any user can attach to a host tun device with no owner or group and a free queue (a
+     persistent device nobody holds, or a multiqueue one: `ip tuntap`, networkd `.netdev`
+     without User=/Group= or with MultiQueue=) and is then a carrier for their own pid.
+  7. While a check holds its duplicate descriptor (four system calls), a holder re-creating
+     a single-queue device by name can get EBUSY (read from tun.c, untested).
+  8. RUN THE SCAN OFF THE EVENT PUMP: a hostile holder can block the daemon's close or
+     ioctl (rtnl lock, a lingering socket); one blocked system call is not bounded.
+  9. Keep the last good state for a bounded time, so a row's class does not flip wholesale.
+  10. Show `Facts.Partial`: the read stops at 2 s, 65536 /proc entries, 4096 descriptors in
+      a process or 64 namespace checks; any user can force it; carriers beyond the cut are
+      missing (errs toward ordinary).
+  11. A carrier is known only after a scan: up to one interval late.
+  12. A listed program whose exe shows "(deleted)" is not listed until it restarts; tun
+      holders keep working.
+  13. A root-made mount without nosuid is trusted as it shows; a path entry trusts its
+      path (a directory a user can write decides what it lists); any user who runs a listed
+      binary is a carrier by that binary's identity.
+  14. Show the list's problems; they name lines, never the list's text. The lines that
+      depend on running programs come and go: show them as observations.
+  Queued from the review (suggestions, in `internal/tunnel`): resolve path entries once per
+  list load or cache mountinfo per scan (each scan resolves up to 256 entries, each reading
+  mountinfo); sort problems by line number with configuration problems first; a BPF
+  task_file iterator could read a tun's device namespace without holding a reference,
+  which would remove limit 7 (kernel work, not planned).
