@@ -1,7 +1,8 @@
 // queue.go: the waiting list of questions, an immutable value. At most one question is open,
 // at most MaxWaiting wait, the oldest first (5.5); an offer for a key that is open, waiting or
-// snoozed is ignored, and a settled question snoozes its key for snooze unless the answer
-// failed to reach the daemon (5.4). The counts of waiting and dropped questions are what the
+// snoozed is ignored, and a settled question snoozes its key for the queue's snooze period
+// unless the answer failed to reach the daemon (5.4). The zero Queue, the tray's, snoozes for
+// 10 minutes; NewQueue takes the period the watcher reads from the user configuration (4.5). The counts of waiting and dropped questions are what the
 // open notification shows (5.6).
 //
 // Every method returns a new Queue and builds new slices and maps for what it changes, so an
@@ -20,7 +21,8 @@ import (
 )
 
 const (
-	// snooze is how long a settled question's key does not ask again (5.4).
+	// snooze is how long a settled question's key does not ask again in a queue built without
+	// a period, the zero Queue (5.4).
 	snooze = 10 * time.Minute
 	// MaxWaiting is how many questions may wait behind the open one (5.5).
 	MaxWaiting = 32
@@ -48,6 +50,15 @@ type Queue struct {
 	waiting []Question
 	snoozed map[Key]time.Time // key -> the instant it may ask again
 	dropped int
+	period  time.Duration // the snooze period from NewQueue; 0 (the zero Queue) means snooze
+}
+
+// NewQueue returns an empty queue whose settled questions snooze their key for period (4.5).
+// The caller bounds the period (internal/conf takes 1m..24h); one that is not positive would
+// let a declined question ask again at once and is a programming error.
+func NewQueue(period time.Duration) Queue {
+	contract.Require(period > 0, "ask.NewQueue: snooze period not positive")
+	return Queue{period: period}
 }
 
 // Offer adds a question at the end of the waiting list unless its key is open, waiting or
@@ -83,8 +94,8 @@ func (q Queue) Open() (Question, bool) {
 	return q.open, q.hasOpen
 }
 
-// Settle closes the open question. Answered and Unanswered snooze its key until now+snooze;
-// Failed does not. Settling without an open question is a programming error of the tray.
+// Settle closes the open question. Answered and Unanswered snooze its key until now plus the
+// queue's snooze period; Failed does not. Settling without an open question is a programming error of the tray.
 func (q Queue) Settle(o Outcome, now time.Time) Queue {
 	contract.Require(q.hasOpen, "ask.Queue.Settle: no open question")
 	contract.Require(o >= Answered && o <= Failed, "ask.Queue.Settle: unknown outcome")
@@ -93,7 +104,7 @@ func (q Queue) Settle(o Outcome, now time.Time) Queue {
 		for k, t := range q.snoozed {
 			snoozed[k] = t
 		}
-		snoozed[q.open.Key] = now.Add(snooze)
+		snoozed[q.open.Key] = now.Add(q.snoozePeriod())
 		q.snoozed = snoozed
 	}
 	q.open, q.hasOpen = Question{}, false
@@ -126,6 +137,14 @@ func (q Queue) Flush(keep func(Question) bool) Queue {
 // Stats returns the counts of waiting and dropped questions.
 func (q Queue) Stats() Stats {
 	return Stats{Waiting: len(q.waiting), Dropped: q.dropped}
+}
+
+// snoozePeriod is the period NewQueue was given, or snooze for the zero Queue.
+func (q Queue) snoozePeriod() time.Duration {
+	if q.period == 0 {
+		return snooze
+	}
+	return q.period
 }
 
 // holds reports whether a key is open, waiting or snoozed (snooze entries are already pruned).

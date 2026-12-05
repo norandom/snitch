@@ -67,6 +67,10 @@ trial = "15m"
 		Protect: []string{"hypr-rdp", "sshd", "curl", "git"},
 		Resort:  []time.Duration{5 * time.Second, 30 * time.Second},
 		Trial:   15 * time.Minute,
+
+		Temporary: 15 * time.Minute,
+		Snooze:    10 * time.Minute,
+		Charset:   CharsetAuto,
 	}
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("got %+v, want %+v", got, want)
@@ -81,12 +85,9 @@ trial = "15m"
 	}
 }
 
-func TestLoadIgnoresPopupAndUnknownKeys(t *testing.T) {
+func TestLoadIgnoresUnknownKeys(t *testing.T) {
 	src := `
-temporary = "15m"
-snooze = "10m"
 session = "/usr/bin/start-hyprland"
-terminal = "foot --app-id=snitch-alert -e"
 future_option = true
 
 [extra]
@@ -153,6 +154,7 @@ func TestLoadResortAndSyntaxErrors(t *testing.T) {
 		{"resort_overflow", `resort = [9223372036854775807]`, []string{"config.toml", "resort"}},
 		{"resort_wrong_type", `resort = "10s"`, []string{"config.toml", "resort"}},
 		{"broken_toml", `periods = [`, []string{"config.toml"}},
+		{"too_large", strings.Repeat("#", 256<<10+1), []string{"config.toml", "larger than 256 KiB"}},
 	})
 }
 
@@ -219,6 +221,7 @@ func assertValidConfig(t *testing.T, c Config) {
 		t.Fatalf("Trial %v out of bounds", c.Trial)
 	}
 	assertValidSlices(t, c)
+	assertValidQuestion(t, c)
 }
 
 func assertValidSlices(t *testing.T, c Config) {
