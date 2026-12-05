@@ -17,6 +17,7 @@ import (
 	"errors"
 	"io"
 	"sort"
+	"strings"
 )
 
 // Exposure is one program with an executable on a filesystem where two files can share an
@@ -85,14 +86,13 @@ func exposureLess(a, b *Exposure) bool {
 	if a.Program != b.Program {
 		return a.Program < b.Program
 	}
-	return a.FSType+firstMount(a) < b.FSType+firstMount(b)
+	return exposureOrder(a) < exposureOrder(b)
 }
 
-func firstMount(e *Exposure) string {
-	if len(e.Mounts) == 0 {
-		return ""
-	}
-	return e.Mounts[0]
+// exposureOrder is what orders one program's entries: every fact its line is made of, so two
+// entries that tie here print the same line and their order does not show.
+func exposureOrder(e *Exposure) string {
+	return e.FSType + "\x00" + strings.Join(e.Mounts, "\x00") + "\x00" + e.Why
 }
 
 // exposureCached classifies dev once per call; nil is a filesystem without the weakness.

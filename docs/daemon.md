@@ -53,7 +53,7 @@ demonstrated end to end. Making the subvolume part of the identity is tracked as
 
 `snitchd check` prints a warning on stderr for each program and exposed filesystem (ten such
 entries at most, then a count of the rest), after the summary. The daemon logs the same lines
-at startup and again whenever they change, and logs that the warning no longer applies when
+at startup and again when a reload of the rules changes them, and logs that the warning no longer applies when
 it is gone. `snitchd status` prints the current lines as `identity:` lines, and the API's
 status carries them as `identity` ([api.md](../examples/api.md)). The exit status of `check` does not change, verdicts do not change, and the daemon
 keeps running. For a host with `/` and `/home` as subvolumes of one btrfs filesystem:
@@ -79,10 +79,11 @@ programs.
 What to do today: keep space that other users can write to (home directories, `/tmp`,
 `/var/tmp`, which is world-writable on almost every btrfs root, and anything they can create
 subvolumes in) off the filesystem that holds the configured executables, or keep those
-executables on a filesystem such as ext4 or xfs. On the default layouts of Fedora and openSUSE,
-where `/`, `/home` and `/var` are subvolumes of one btrfs filesystem, that means moving these
-directories to another filesystem (repartitioning); short of that, on such a host, rules cannot
-be relied on against local users until `identity-subvolume` is fixed.
+executables on a filesystem such as ext4 or xfs. Where `/` and `/home` are on one btrfs
+filesystem, with the world-writable `/var/tmp` on it (Fedora's default: the subvolumes `root`
+and `home`; openSUSE's default: `/home` unless it has its own partition), that means moving
+these directories to another filesystem (repartitioning); short of that, on such a host, rules
+cannot be relied on against local users until `identity-subvolume` is fixed.
 
 ## Fail-safes
 
