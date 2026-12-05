@@ -418,7 +418,7 @@ Rules for this spec:
   - Done when: tests with an injected route source show inner, not inner, and cache reuse
   - _Boundary: internal/tunnel/routes.go, tests_
   - _Requirements: 7.4_
-- [ ] 5.3 The daemon marks tunnel traffic
+- [x] 5.3 The daemon marks tunnel traffic
   - Events and entries carry the class as an optional fact, the status lists carriers,
     interfaces and the note; no rule lookup or verdict reads the class; `docs/daemon.md`
     documents the list file and what is not visible for kernel WireGuard; `snitchd status`
@@ -1068,3 +1068,52 @@ Rules for this spec:
   Seen during this task, not caused by it: `internal/api` `TestEmitNeverBlocks` has a 1 ms
   wall-clock limit under -race and fails under load (11 of 60 with a fuzzer running, 0 of
   120 idle).
+- 5.3 (2026-12-05, b595894; three rounds, one reviewer who planted bypasses each round; the
+  lint set green on the commit). New files
+  beside the boundary's, forced by the caps: `cmd/snitchd/tunnelscan.go`, `tunnelroute.go`
+  and tests; outside the boundary: three count lines in `owners_status_test.go` (the tunnel
+  job changes the pinned job counts). Wire: events and rows carry optional `tunnel`
+  (`transport` | `inner`) and `tunnelVia` (the interface, only and always with `inner`;
+  an inner answer whose interface cannot be named goes out ordinary); both absent when
+  ordinary. The status gains `tunnels{carriers, held, interfaces, wireguard?, note?,
+  holders, scanned, partial?, overBudget?, slow?, problems?}`; `snitchd status` prints
+  `tunnels:` lines. `holders` reads `capabilities present` (not a proof that a check
+  works) or `not checked: <reason>`. Row rule: a row has the class of its most recent
+  event, an ordinary event clears it, a class change is a fresh event inside the dedupe
+  window; bytes follow the socket's latest event's row. 7.7: the class is attached at one
+  call in `events.go` (`emit(mark(withTrace(toEvent(...))))`) after the verdict was copied;
+  guards: a behaviour test wired as `startup` wires the daemon (events, rows and the
+  learned file identical with and without tunnel state), and source guards that pin, per
+  function and transitively, who may name or reach the class. NOT caught by the source
+  guards, stated in their comments: a call through a function value or an interface,
+  reflection, searching an encoded line, a client of the API, wiring added in `startup()`
+  itself or a job. Off the pump: a 2 s job only starts work; one scan, one link read and
+  one route lookup at a time, each in its own goroutine; a complete scan is kept 60 s
+  while newer ones fail or are partial; a scan older than 60 s marks nothing. Route lookups
+  on the pump wait at most 20 ms each and about 50 ms a second in total; refusals count as
+  `slow`. The classification runs only with the API on; the list is `/etc/snitch/tunnels`
+  (no flag), missing is no error, wrong ownership is one problem and no carriers.
+  All 24 limits of 5.1 and 5.2 are honoured or stated in `docs/daemon.md` (reviewer's
+  mapping). Added limits, documented there: (a) rows are keyed by program, path, address,
+  port, protocol and origin, not the executable's identity: a process that forges an
+  unnamed carrier's path and sends to one of its peers shares the row, flips its class and
+  has its bytes counted as transport while the carrier's event is the latest; (b) holders
+  are keyed by pid: an exited carrier's pid stays a carrier until the next scan, up to 60 s
+  under forced partial scans; (c) one socket carrying WireGuard, STUN, LAN peers or several
+  peers books its bytes on the row of its latest event.
+  FOLLOW-UP, not built (reviewer's advice): the executable's identity in the row key, or
+  refusing to move a cookie onto a row set by another identity; it must be agreed with the
+  owners rows. The implementer's smaller proposal (the row remembers who set transport)
+  stops the flipping but not the byte booking.
+  FOR 5.4 (controller decision): the question rule follows requirement 7.6 as written, not
+  the task text's "merely observed": a transport question is skipped only when wire facts
+  show this program was already allowed to reach this peer; otherwise it is asked.
+  Proven by fakes only. OPERATOR RUN PENDING on the dev VM (needs tailscaled logged in to
+  a tailnet with a reachable peer, no exit node, monitor mode): no `/etc/snitch/tunnels`;
+  `snitchd status` shows carriers with `/usr/sbin/tailscaled`, `held tailscale0`,
+  `interfaces tailscale0`, `holders capabilities present`, no `slow`, no `overBudget`, no
+  problem with `not watched` or `has no recognised holder`; `curl` to a peer's 100.x
+  address gives an event with `"tunnel":"inner","tunnelVia":"tailscale0"`; a tailscaled UDP
+  event to a public address has `"tunnel":"transport"`; after `tailscale netcheck` its
+  events to port 3478, port 53 and TCP 443 carry no `tunnel` key; verdict fields unchanged;
+  `event_lost` unchanged. The step for `scripts/root-checks.sh` is not written.
