@@ -380,7 +380,8 @@ type Facts struct { Carriers []string; Interfaces []string; Note string }
   address on a port other than 53; a line `name tcp` in the list extends it to TCP (OpenVPN
   over TCP). Everything else a carrier sends is an ordinary connection (7.8).
 - `inner` = any program's flow whose route (netlink `RTM_GETROUTE`, cached per destination
-  prefix for 30 s) leaves through an interface of kind `tun` or `wireguard`.
+  address for 30 s and emptied on any route, rule or link change; amended 2026-12-05, task
+  5.2: a matched prefix can contain throw or more specific routes) leaves through an interface of kind `tun` or `wireguard`.
 - `Facts.Note` states when a kernel WireGuard interface exists: its outer transport is not
   visible to snitch.
 
@@ -608,7 +609,7 @@ module). Read-only except the answers the operator gives.
   object in task 3.1, 2026-11-29; this line first said "eight reads per event", which the
   walk's rule cannot achieve). The frame is 312 of the BPF stack's 512 bytes.
 - Owner iteration at most every 10 s and only while cookies are parked.
-- Two MMDB lookups per fresh event (mmap); route lookups cached 30 s per prefix.
+- Two MMDB lookups per fresh event (mmap); route lookups cached 30 s per destination address.
 
 ## Migration Strategy
 Six increments, each releasable alone:

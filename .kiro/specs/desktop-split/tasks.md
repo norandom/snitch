@@ -408,10 +408,12 @@ Rules for this spec:
     non-carrier pass, including DNS and control-plane flows of a carrier staying ordinary
   - _Boundary: internal/tunnel/carriers.go, tests_
   - _Requirements: 7.1, 7.5, 7.8_
-- [ ] 5.2 Recognising flows that go through a tunnel
+- [x] 5.2 Recognising flows that go through a tunnel
   - A destination whose route leaves through a tunnel interface is classified as inner by
     the state of 5.1, with the real route reader written here behind an injected seam;
-    lookups are cached per prefix; the presence of a kernel WireGuard
+    lookups are cached per destination address for 30 s and emptied on any route, rule or
+    link change (amended 2026-12-05: a matched prefix can contain throw or more specific
+    routes, so a per-prefix cache answers wrongly); the presence of a kernel WireGuard
     interface is reported as a note
   - Done when: tests with an injected route source show inner, not inner, and cache reuse
   - _Boundary: internal/tunnel/routes.go, tests_
@@ -1018,3 +1020,51 @@ Rules for this spec:
   mountinfo); sort problems by line number with configuration problems first; a BPF
   task_file iterator could read a tun's device namespace without holding a reference,
   which would remove limit 7 (kernel work, not planned).
+- 5.2 (2026-12-05, 11de105; two rounds, one reviewer; the lint set green on the commit). Files beside routes.go, forced by the caps:
+  routelinks.go, rtnetlink.go, rtmsg.go and their tests. A tunnel interface is a link of the
+  daemon's network namespace of kind `wireguard`, or kind `tun` with type IFF_TUN (a tap is
+  not one); who holds it does not matter. "The route" is the kernel's answer to an
+  RTM_GETROUTE lookup with no mark, source or interface, so the kernel applies the policy
+  rules itself (observed here with tailscaled and an exit node: 1.1.1.1 answers `tailscale0
+  table 52`). The cache is per destination address, not per prefix (task text and design
+  amended): 2048 entries, 30 s, emptied on any route, rule or link notification; without a
+  watcher no inner answer is reused. Misses are limited to 64 a second; over that the
+  answer is not inner and is counted. Measured by the reviewer: a real lookup 20 us mean,
+  0.3 ms worst of 2000; a cached `Via` 0.66 us. Link-local, multicast and broadcast
+  destinations are not inner without a lookup. Flows routed into kernel WireGuard are
+  marked inner; the note's claim that its transport passes outside the hooks is from the
+  kernel source, untested on a host.
+  Surface for 5.3: `Inner`; `State.ClassifyRoute(Flow, *Routes) Class` (transport wins; a
+  carrier's own flow is never inner; nil State is Ordinary; nil Routes adds no inner);
+  `Routes.Via(addr) (ifname, ok)`; `NewRoutes(RouteSources{Route: LookupRoute, Links:
+  ReadLinks, Changed: <from RouteChanges()>, Now: time.Now})`; `Routes.Refresh()`;
+  `Routes.Facts() RouteFacts{Tunnels, WireGuard, Note, Problems, OverBudget}`.
+  LIMITS 5.3 MUST DOCUMENT AND HONOUR (beside 5.1's):
+  1. PROMINENT: the class follows the route an unmarked socket of the daemon's uid would
+     get. It is wrong for sockets using SO_BINDTODEVICE, IP_UNICAST_IF, IP_PKTINFO, a
+     multicast interface, a mark, for uidrange rules and for multipath routes. A socket
+     bound to the physical interface is labelled inner while its packets leave in clear.
+  2. Inner says where the route leads, not who carries the traffic on: a tun holder (any
+     user under 5.1's limit 6) can route IPv6 prefixes into its device with router
+     advertisements (demonstrated in a private namespace). SEND THE INTERFACE NAME beside
+     the mark so the clients can show it ("inner via tailscale0").
+  3. With an exit node every public destination is inner.
+  4. Over-budget lookups answer not inner; show `OverBudget`.
+  5. `Refresh` runs off the event pump, periodically and on link change; a new tunnel's
+     flows are inner only after the next one.
+  6. Classify on every event, not once per entry. On the event pump a miss costs about
+     20 us (at most 64 a second); a lost reply waits at most 300 ms; a blocked send has no
+     bound.
+  7. Kernel WireGuard's transport is not visible to snitch; OpenVPN in tap mode and DCO are
+     not tunnels here.
+  8. Flows from other network namespaces are classified by the daemon's routes.
+  9. A carrier 5.1's state did not recognise (unprivileged daemon, partial scan) can have
+     its own flows labelled inner; a carrier inside another tunnel is ordinary.
+  10. Without a change watcher every inner answer costs a lookup (a problem in the facts).
+  CONFLICT FOR THE OPERATOR, before increment 6: task 6.2 and design.md say inner addresses
+  are "labelled instead of located". With an exit node every public destination is inner,
+  so the map would be empty; and a mislabelled flow (limit 1) would hide where a cleartext
+  connection went. Inner should not replace the location.
+  Seen during this task, not caused by it: `internal/api` `TestEmitNeverBlocks` has a 1 ms
+  wall-clock limit under -race and fails under load (11 of 60 with a fuzzer running, 0 of
+  120 idle).
