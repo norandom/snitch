@@ -107,6 +107,9 @@ func (d *daemon) facts() api.Status {
 	s.Counters.Owners = a.ownersCounters()
 	s.Hook = hookStatus(d.hookNow())
 	s.Tunnels = a.tunnel.status()
+	if lines := d.st.identity.current(); len(lines) > 0 {
+		s.Identity = &api.IdentityStatus{Lines: lines}
+	}
 	return s
 }
 

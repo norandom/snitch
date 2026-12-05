@@ -1,6 +1,7 @@
 // ctl_status.go: `snitchd status` (Req 7). One line per fact with a stable key, so a script
 // can grep it: daemon, mode, trial, kept, kill, hook, learning, rules, status, dns, owners,
-// tunnels (one line per fact of the record's value), version. Every source is read
+// tunnels (one line per fact of the record's value), identity (one line per line of the
+// identity warning), version. Every source is read
 // once (two map lookups, the two state files, the status record): nothing waits, nothing
 // retries, so the command is done well within a second. Exit 1 when the daemon is not running
 // (no pinned maps or a heartbeat older than 15 s); the files and the kill switch print anyway.
@@ -207,13 +208,28 @@ func (f statusFacts) lines() [][2]string {
 			lines = append(lines, [2]string{"tunnels", l})
 		}
 	}
+	if f.recErr == nil { // the identity warning, one line each
+		lines = append(lines, tabLines("identity", f.rec.Identity)...)
+	}
 	return append(lines, [2]string{"version", f.versionLine()})
+}
+
+// tabLines is a record value of tab-separated lines as key lines; none for an empty value.
+func tabLines(key, value string) [][2]string {
+	if value == "" {
+		return nil
+	}
+	var out [][2]string
+	for _, l := range strings.Split(value, "\t") {
+		out = append(out, [2]string{key, l})
+	}
+	return out
 }
 
 func statusUsage(f *flag.FlagSet) func() {
 	return func() {
 		_, _ = fmt.Fprint(f.Output(), `usage: snitchd status [flags]
-  one line per fact, a stable key each: daemon: mode: trial: kept: kill: hook: learning: rules: status: dns: owners: tunnels: version:
+  one line per fact, a stable key each: daemon: mode: trial: kept: kill: hook: learning: rules: status: dns: owners: tunnels: identity: version:
   exit 1 when the daemon is not running (no pinned maps or a heartbeat older than 15 s), 0 otherwise
 `)
 		f.PrintDefaults()

@@ -39,18 +39,22 @@ type Record struct {
 	// daemon's tunnel facts (desktop-split 5.3) as lines separated by a tab, which cleaned text
 	// cannot contain: the facts first, then the note and the problems, one each.
 	Tunnels string
-	Version string // the daemon's build (spec deploy-service, Req 1.2); the record's last key
+	// Identity is omitted when empty (no warning, or an older daemon); otherwise the daemon's
+	// identity warning (identity-subvolume) as lines separated by a tab, which cleaned text
+	// cannot contain.
+	Identity string
+	Version  string // the daemon's build (spec deploy-service, Req 1.2); the record's last key
 }
 
 // keys is the file's line order, the same as the struct's, so a console `cat` reads top down
 // in the order the CLI prints. Read requires these keys except the optional ones.
 // version is last (added by spec deploy-service) so the earlier lines keep their place; an
-// optional key is placed before it (dns, then owners, then tunnels).
+// optional key is placed before it (dns, then owners, then tunnels, then identity).
 var keys = []string{"pid", "mode", "source", "learning", "trial", "kept", "rules_file",
-	"programs", "resolved", "executables", "rules", "written", "dns", "owners", "tunnels", "version"}
+	"programs", "resolved", "executables", "rules", "written", "dns", "owners", "tunnels", "identity", "version"}
 
 // optional are the keys Write omits when their value is empty and Read does not require.
-var optional = map[string]bool{"dns": true, "owners": true, "tunnels": true}
+var optional = map[string]bool{"dns": true, "owners": true, "tunnels": true, "identity": true}
 
 // Write replaces the file at path with r as key=value lines, one per field, a trailing
 // newline, Written in UTC to the second. The write is atomic (a 0600 temp file in the same
@@ -59,7 +63,7 @@ var optional = map[string]bool{"dns": true, "owners": true, "tunnels": true}
 // RuntimeDirectory. Requires a path and values without newlines (one line per field).
 func Write(path string, r Record) error {
 	contract.Require(path != "", "status: empty path")
-	contract.Require(!strings.ContainsAny(r.Mode+r.Source+r.Trial+r.RulesFile+r.DNS+r.Owners+r.Tunnels+r.Version, "\n"),
+	contract.Require(!strings.ContainsAny(r.Mode+r.Source+r.Trial+r.RulesFile+r.DNS+r.Owners+r.Tunnels+r.Identity+r.Version, "\n"),
 		"status: newline in a value")
 	return writeAtomic(path, []byte(format(r)))
 }
@@ -68,7 +72,7 @@ func format(r Record) string {
 	values := []string{strconv.Itoa(r.PID), r.Mode, r.Source, strconv.FormatBool(r.Learning),
 		r.Trial, strconv.FormatBool(r.Kept), r.RulesFile, strconv.Itoa(r.Programs),
 		strconv.Itoa(r.Resolved), strconv.Itoa(r.Executables), strconv.Itoa(r.Rules),
-		r.Written.UTC().Format(time.RFC3339), r.DNS, r.Owners, r.Tunnels, r.Version}
+		r.Written.UTC().Format(time.RFC3339), r.DNS, r.Owners, r.Tunnels, r.Identity, r.Version}
 	var b strings.Builder
 	for i, k := range keys {
 		if optional[k] && values[i] == "" {
@@ -148,6 +152,7 @@ func recordOf(kv map[string]string) (Record, error) {
 	}
 	r.Mode, r.Source, r.Trial, r.RulesFile = kv["mode"], kv["source"], kv["trial"], kv["rules_file"]
 	r.Version, r.DNS, r.Owners, r.Tunnels = kv["version"], kv["dns"], kv["owners"], kv["tunnels"]
+	r.Identity = kv["identity"]
 	ints := []struct {
 		key string
 		dst *int

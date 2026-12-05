@@ -220,6 +220,16 @@ type Status struct {
 	// Tunnels is absent on daemons older than this version and on a daemon without the tunnel
 	// classification; it comes after Hook so every field above keeps its place.
 	Tunnels *TunnelStatus `json:"tunnels,omitempty"`
+	// Identity is the daemon's identity warning (identity-subvolume); absent when there is none
+	// and on older daemons. It comes last so every field above keeps its place.
+	Identity *IdentityStatus `json:"identity,omitempty"`
+}
+
+// IdentityStatus carries the identity warning's lines as the daemon logs them, each cleaned
+// for display: one per program and exposed filesystem (ten at most, then a count), then the
+// advice; or one note when the check could not finish.
+type IdentityStatus struct {
+	Lines []string `json:"lines"`
 }
 
 // TunnelStatus is what the daemon knows about tunnels (Req 7.1, 7.3). Carriers, Held and

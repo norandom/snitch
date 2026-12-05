@@ -133,8 +133,9 @@ type statusWriter struct {
 	mode      func() trial.Mode
 	snap      func() *snapshot
 	dns       func() string
-	owners    func() string // the owners fact (owners.go); nil = the daemon has no owner lookups
-	tunnels   func() string // the tunnel facts (tunnelfacts.go); nil = none
+	owners    func() string   // the owners fact (owners.go); nil = the daemon has no owner lookups
+	tunnels   func() string   // the tunnel facts (tunnelfacts.go); nil = none
+	identity  func() []string // the identity warning's lines (identitywarn.go); nil = none
 	now       func() time.Time
 	write     func(string, status.Record) error // status.Write
 	log       func(string)
@@ -177,6 +178,9 @@ func (w *statusWriter) record() status.Record {
 	if w.tunnels != nil {
 		r.Tunnels = w.tunnels()
 	}
+	if w.identity != nil {
+		r.Identity = strings.Join(w.identity(), "\t")
+	}
 	r.Programs, r.Resolved, r.Executables, r.Rules = counts(w.snap())
 	return r
 }
@@ -208,7 +212,7 @@ func (d *daemon) modeJobs() []jobs.Job {
 	}
 	w := &statusWriter{path: d.cfg.status, rulesFile: d.cfg.rules, source: d.cfg.source, learn: d.cfg.learn,
 		pid: os.Getpid(), store: d.follow.store, mode: func() trial.Mode { return trial.Mode(d.mode.Load()) },
-		snap: d.st.current, dns: d.dns.recordLine, owners: d.ownersLine, tunnels: d.tunnelsLine, now: time.Now,
+		snap: d.st.current, dns: d.dns.recordLine, owners: d.ownersLine, tunnels: d.tunnelsLine, identity: d.st.identity.current, now: time.Now,
 		write: status.Write, log: d.log}
 	return []jobs.Job{d.follow.job(), w.job()}
 }

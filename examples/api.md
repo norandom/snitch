@@ -315,6 +315,18 @@ the rest, including the items cut from the lists.
             "problems": ["tunnel list /etc/snitch/tunnels ignored: not owned by root"]}
 ```
 
+`identity` is the daemon's warning that a configured program's identity can be carried by
+another file (see `docs/daemon.md`, "Program identity"): the lines the daemon logs, each cleaned
+for display, one per program and exposed filesystem (ten at most, then a line counting the
+rest), then one line of advice; or a single note when the check was skipped or stopped. It
+comes last in the status and is absent when there is nothing to say and on older daemons. It
+informs; no verdict reads it.
+
+```json
+"identity": {"lines": ["warning: curl: on btrfs at /, /home: another file can carry this program's identity (btrfs subvolumes share one device and each numbers its inodes anew)",
+                       "warning: a local user who can write somewhere on these filesystems can make another binary pass as these programs and get their rules (worked out from the kernel source, not demonstrated end to end); verdicts are unchanged and the daemon keeps running; keep user-writable space off these filesystems (docs/daemon.md, \"Program identity\"; tracked as identity-subvolume)"]}
+```
+
 ### rules
 
 The effective rules in file order, base first, overlay after it, each with the file it came

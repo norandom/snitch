@@ -68,7 +68,9 @@ byte counting sends neither the section nor the count. `tunnels` is what the dae
 tunnels: the recognised `carriers`, the tunnel `interfaces`, a `note` when kernel WireGuard is
 present, whether the daemon has the capabilities to check tun holders (`holders`: having them
 does not prove the check works), and its `problems`
-([the reference, `status`](../examples/api.md#status)).
+([the reference, `status`](../examples/api.md#status)). `identity`, absent when there is
+nothing to say, carries the lines of the [program identity](daemon.md#program-identity)
+warning, ready to show; it informs and changes no verdict.
 
 The tray asks for the state when a connection opens and every 5 s after, and it shows one
 state at a time, the first that holds of: daemon not running, kernel hook inactive, kill

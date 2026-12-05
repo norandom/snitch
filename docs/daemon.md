@@ -54,7 +54,8 @@ demonstrated end to end. Making the subvolume part of the identity is tracked as
 `snitchd check` prints a warning on stderr for each program and exposed filesystem (ten such
 entries at most, then a count of the rest), after the summary. The daemon logs the same lines
 at startup and again whenever they change, and logs that the warning no longer applies when
-it is gone. The exit status of `check` does not change, verdicts do not change, and the daemon
+it is gone. `snitchd status` prints the current lines as `identity:` lines, and the API's
+status carries them as `identity` ([api.md](../examples/api.md)). The exit status of `check` does not change, verdicts do not change, and the daemon
 keeps running. For a host with `/` and `/home` as subvolumes of one btrfs filesystem:
 
 ```
@@ -419,7 +420,8 @@ With the service running (any daemon started without `-mode`), `sudo snitchd tri
 `-extend` go before the duration) and prints the deadline; `-extend` restarts the 60 minute
 cap from now. `snitchd status` shows one line per fact with stable keys (`daemon:`, `mode:`,
 `trial:`, `kept:`, `kill:`, `hook:`, `learning:`, `rules:`, `status:`, `dns:`, `owners:`,
-`tunnels:`, `version:`; exit 1 when the daemon is not running, 0 otherwise — including when the hook is
+`tunnels:`, `identity:` when there is a [program identity](#program-identity) warning,
+`version:`; exit 1 when the daemon is not running, 0 otherwise — including when the hook is
 inactive). The
 `hook:` line follows `kill:` with the sentence from [Kernel hook](#kernel-hook), or
 `kernel hook inactive: connections are neither seen nor blocked; run as root to see whether a reboot is pending`
