@@ -49,7 +49,7 @@ const (
 // programs, /proc and the clock. Tests stub every one of them.
 type ownerDeps struct {
 	parked  func() int
-	bind    func(cookie uint64, program, path, origin string, now time.Time) bool
+	bind    func(cookie uint64, program, path, exe, origin string, now time.Time) bool
 	pass    func(now time.Time) int
 	load    func() (ownersIterator, error)
 	sockets func() (sockTable, error)
@@ -203,13 +203,18 @@ func (o *ownerLookup) walk() ([]snitchbpf.OwnersOwner, error) {
 }
 
 // bindOne binds one record when its owner can be named and its cookie is parked (a cookie that
-// is not parks nothing: never seen, claimed by an event, bound already or booked).
+// is not parks nothing: never seen, claimed by an event, bound already or booked). An owner
+// outside the rules file is bound with its executable's identity from the record, as an event's.
 func (o *ownerLookup) bindOne(rec snitchbpf.OwnersOwner, socks sockTable, paths map[uint32]string, now time.Time) {
 	program, path, ok := o.name(rec, paths)
 	if !ok {
 		return
 	}
-	if o.bind(rec.Cookie, program, path, socks.origin(rec.Cookie), now) {
+	exe := ""
+	if program == api.UnknownProgram {
+		exe = exeToken(rules.ExeKey{Ino: rec.ExeIno, Dev: rec.ExeDev})
+	}
+	if o.bind(rec.Cookie, program, path, exe, socks.origin(rec.Cookie), now) {
 		o.bound.Add(1)
 	}
 }

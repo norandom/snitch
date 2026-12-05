@@ -61,7 +61,7 @@ func TestOwnerBindLateKeepsAllBytes(t *testing.T) {
 	tb.Prune(c.now())
 	c.advance(2 * time.Second)
 	tb.AddBytes(7, 23, c.now()) // more bytes while still parked
-	if !tb.BindOwner(7, "sshd", "/usr/sbin/sshd", OriginInbound, c.now()) {
+	if !tb.BindOwner(7, "sshd", "/usr/sbin/sshd", "", OriginInbound, c.now()) {
 		t.Fatal("a parked cookie binds to its owner")
 	}
 	checkBound(t, tb, 7, sshdInbound, 323)
@@ -82,7 +82,7 @@ func TestOwnerBindIgnoredWhenNotParked(t *testing.T) {
 	c := newClock()
 	tb := newTable(c)
 	bind := func(cookie uint64) bool {
-		return tb.BindOwner(cookie, "sshd", "/usr/sbin/sshd", OriginEarlier, c.now())
+		return tb.BindOwner(cookie, "sshd", "/usr/sbin/sshd", "", OriginEarlier, c.now())
 	}
 	if bind(1) {
 		t.Fatal("a cookie never seen binds nothing")
@@ -110,7 +110,7 @@ func checkStaysBooked(t *testing.T, tb *Table, earlier *entry) {
 	tb.AddBytes(cookie, fresh, tb.now())
 	tb.LookupPass(tb.now())
 	tb.LookupPass(tb.now())
-	if tb.BindOwner(cookie, "sshd", "/usr/sbin/sshd", OriginEarlier, tb.now()) {
+	if tb.BindOwner(cookie, "sshd", "/usr/sbin/sshd", "", OriginEarlier, tb.now()) {
 		t.Fatal("a cookie booked as unresolved binds nothing")
 	}
 	checkUnresolved(t, tb, fresh)
@@ -128,13 +128,13 @@ func TestOwnerBindRequiresNamedOwnerAndOrigin(t *testing.T) {
 	tb := newTable(c)
 	tb.AddBytes(5, 1, c.now())
 	for _, call := range []func(){
-		func() { tb.BindOwner(5, "sshd", "/usr/sbin/sshd", OriginUnresolved, c.now()) },
-		func() { tb.BindOwner(5, "sshd", "/usr/sbin/sshd", "later", c.now()) },
-		func() { tb.BindOwner(5, "", "", OriginInbound, c.now()) },
-		func() { tb.BindOwner(5, "", "/usr/sbin/sshd", OriginInbound, c.now()) },
-		func() { tb.BindOwner(5, "", "/usr/sbin/sshd", OriginEarlier, c.now()) },
-		func() { tb.BindOwner(5, UnknownProgram, "", OriginInbound, c.now()) },
-		func() { tb.BindOwner(5, UnknownProgram, "", OriginEarlier, c.now()) },
+		func() { tb.BindOwner(5, "sshd", "/usr/sbin/sshd", "", OriginUnresolved, c.now()) },
+		func() { tb.BindOwner(5, "sshd", "/usr/sbin/sshd", "", "later", c.now()) },
+		func() { tb.BindOwner(5, "", "", "", OriginInbound, c.now()) },
+		func() { tb.BindOwner(5, "", "/usr/sbin/sshd", "", OriginInbound, c.now()) },
+		func() { tb.BindOwner(5, "", "/usr/sbin/sshd", "", OriginEarlier, c.now()) },
+		func() { tb.BindOwner(5, UnknownProgram, "", "", OriginInbound, c.now()) },
+		func() { tb.BindOwner(5, UnknownProgram, "", "", OriginEarlier, c.now()) },
 	} {
 		contracttest.Panics(t, contract.Precondition, call)
 	}
@@ -241,7 +241,7 @@ func TestOwnerBoundCookieFollowsLaterEvent(t *testing.T) {
 	c := newClock()
 	tb := newTable(c)
 	tb.AddBytes(7, 100, c.now())
-	tb.BindOwner(7, "curl", "/usr/bin/curl", OriginEarlier, c.now())
+	tb.BindOwner(7, "curl", "/usr/bin/curl", "", OriginEarlier, c.now())
 	e := cookieEv(ev("curl", "1.1.1.1", 443, "allow-rule"), 7)
 	tb.Observe(e)
 	c.advance(time.Second)
@@ -268,7 +268,7 @@ func TestOwnerOperationsRunTogether(t *testing.T) {
 			for i := uint64(0); i < 200; i++ {
 				cookie := g*1000 + i + 1
 				tb.AddBytes(cookie, 1, t0)
-				tb.BindOwner(cookie, "p", "/bin/p", OriginInbound, t0)
+				tb.BindOwner(cookie, "p", "/bin/p", "", OriginInbound, t0)
 				tb.AddBytes(cookie, 1, t0)
 				tb.LookupPass(t0)
 				tb.Prune(t0)

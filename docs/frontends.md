@@ -92,11 +92,15 @@ port or protocol, and a program's `inbound` row and its `earlier` row are two ro
 determine. `trace` and `traceCut` are the process trace of the row's most recent event that
 carries one, as an event's ([below](#subscribe)). `tunnel` and `tunnelVia` are the tunnel class
 of the row's most recent event, an ordinary one included, so a row's class can change and its
-bytes go with it. A row is keyed by program, path and destination, not by the executable's
-identity, and a socket's bytes go to the row of its latest event: a process that reports the
-same path shares a carrier's row and its class, and one socket's transport and ordinary bytes
-can land on each other's rows ([the limits](daemon.md#limits)). A daemon older than a fact does not send it, and a row that needs none sends
-none.
+bytes go with it. `exe` is the identity of the row's executable, as the kernel reported it, on
+the rows of programs outside the rules file: a row holds one executable's events and bytes, so
+two executables that report the same path to the same destination (a package upgrade's old and
+new file, two containers, a process that put its own binary at another program's path) are two
+rows with the same program, path and destination and two values of `exe`. Key rows by program,
+path, destination, `origin` and `exe`; compare `exe` as an opaque string. A socket's bytes go to
+the row of its latest event, so one socket's transport and ordinary bytes can land on each
+other's rows ([the limits](daemon.md#limits)). A daemon older than a fact does not send it, and
+a row that needs none sends none.
 
 ## Subscribe
 
@@ -111,9 +115,10 @@ From the reply on, the daemon's lines arrive on the same connection, replies and
 interleaved: `event` (one kernel decision), `summary` (every 2 s, the table rows that
 changed), `state`, and `dropped` (you lost messages: read a `snapshot` to resync). Read the
 connection continuously - each connection has a queue of 1024 messages, and what does not fit
-is dropped, not delayed. The daemon sends the same event (same program, destination, protocol
-and port, same verdict) once per 10 s, so one connection is reported once in that window, not
-constantly.
+is dropped, not delayed. The daemon sends the same event (same program, executable,
+destination, protocol and port, same verdict) once per 10 s, so one connection is reported once
+in that window, not constantly. An event of a program outside the rules file carries the same
+`exe` as its row.
 
 An `event` line carries the process trace as two optional facts
 ([the reference, `event`](../examples/api.md#event)). `trace` is the chain of ancestor

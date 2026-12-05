@@ -20,7 +20,9 @@ var verdictWire = [...]string{"allow-monitor", "allow-rule", "deny-rule", "deny-
 	"allow-local", "allow-stale", "allow-kill"}
 
 // toEvent is the pump's conversion (Req 2.1, 2.6). The program is its configured name or
-// "unknown" (a program outside the rules file, for older clients); the path is the event's as
+// "unknown" (a program outside the rules file, for older clients), which alone carries the
+// executable's identity as the kernel reported it (exeToken; the API keys its rows by it, while a
+// configured program's executables stay joined by the name); the path is the event's as
 // exePath resolves it (what the kernel wrote, else /proc, else what the cache remembers for the
 // executable), else "". A rule reference needs a rule the snapshot knows: an id from a rule set
 // a reload just replaced is no reference. The trace is named beside it (withTrace, trace.go):
@@ -31,12 +33,12 @@ func toEvent(e *snitchbpf.SnitchEvent, snap *snapshot, exe func(uint32) string, 
 	contract.Require(!now.IsZero(), "an event carries its time")
 	path := exePath(e, exe)
 	name, known := programOf(e, snap, path)
-	if !known {
-		name = "unknown"
-	}
 	ev := api.Event{Type: "event", Time: now, Program: name, Path: path, Pid: e.Pid, Ppid: e.Ppid, Comm: commOf(e),
 		Addr: addrOf(e).String(), Port: e.Dport, Protocol: protoWire(e.Proto), Verdict: verdictWireOf(e.Verdict),
 		Hook: hookName(e), Cookie: e.Cookie}
+	if !known {
+		ev.Program, ev.Exe = api.UnknownProgram, exeToken(exeKeyOf(e))
+	}
 	if nameOf != nil {
 		ev.Name = nameOf(addrOf(e), e.Rule)
 	}
@@ -110,4 +112,15 @@ func learnedView(in []rules.Observed) []api.Observation {
 			Port: int(o.Port), Count: int(o.Count), First: o.First.UTC().Format(time.RFC3339), Last: o.Last.UTC().Format(time.RFC3339)})
 	}
 	return out
+}
+
+// exeToken is an executable's identity on the wire (api.Event.Exe): the device of the kernel's
+// encoding (major << 20 | minor, rules.ExeKey) as major:minor, then the inode; "" for the zero
+// identity of a task without an executable. It is made from what the kernel reported, never
+// from /proc, so a process that reports another program's path still sends its own identity.
+func exeToken(k rules.ExeKey) string {
+	if k == (rules.ExeKey{}) {
+		return ""
+	}
+	return fmt.Sprintf("%d:%d:%d", k.Dev>>20, k.Dev&(1<<20-1), k.Ino)
 }

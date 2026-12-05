@@ -103,16 +103,17 @@ func (t *Table) unbind(cookie uint64, k Key) {
 // the parked set. It reports false, changing nothing, when the cookie is not parked: never
 // seen, claimed by an event, bound already, or booked as unresolved by LookupPass. A cookie
 // whose owner cannot be named is left alone: it stays parked and ages to unresolved.
-func (t *Table) BindOwner(cookie uint64, program, path, origin string, now time.Time) bool {
+func (t *Table) BindOwner(cookie uint64, program, path, exe, origin string, now time.Time) bool {
 	contract.Require(isOwnerOrigin(origin), "BindOwner: an owner is bound as inbound or earlier")
 	contract.Require(program != "" && (program != UnknownProgram || path != ""),
 		"BindOwner: an owner is named by its program, and by its path when the program is unknown")
+	contract.Require(exeKeyed(program, exe), "BindOwner: only a program outside the rules file is keyed by its executable")
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	if _, ok := t.pending[cookie]; !ok {
 		return false
 	}
-	t.bind(cookie, t.entryFor(Key{Program: program, Path: path, Origin: origin}, now), now)
+	t.bind(cookie, t.entryFor(Key{Program: program, Path: path, Origin: origin, Exe: exe}, now), now)
 	return true
 }
 

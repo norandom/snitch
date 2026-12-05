@@ -177,7 +177,7 @@ func TestOriginRowsSplitOnlyByOrigin(t *testing.T) {
 	tb := newTable(c)
 	for cookie, origin := range map[uint64]string{1: OriginInbound, 2: OriginInbound, 3: OriginEarlier} {
 		tb.AddBytes(cookie, uint64(cookie)*50, c.now())
-		if !tb.BindOwner(cookie, "curl", "/usr/bin/curl", origin, c.now()) {
+		if !tb.BindOwner(cookie, "curl", "/usr/bin/curl", "", origin, c.now()) {
 			t.Fatalf("cookie %d did not bind", cookie)
 		}
 	}
@@ -197,7 +197,7 @@ func TestOriginSurvivesTheWindows(t *testing.T) {
 	c := newClock()
 	tb := newTable(c)
 	tb.AddBytes(5, 100, c.now())
-	tb.BindOwner(5, "sshd", "/usr/sbin/sshd", OriginInbound, c.now())
+	tb.BindOwner(5, "sshd", "/usr/sbin/sshd", "", OriginInbound, c.now())
 	c.advance(65 * time.Minute)
 	tb.AddBytes(5, 50, c.now()) // the cookie is bound: the bytes reach the owner's row directly
 	for w, want := range map[time.Duration]uint64{15 * time.Minute: 50, 30 * time.Minute: 50,

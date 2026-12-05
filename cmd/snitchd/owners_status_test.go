@@ -287,7 +287,7 @@ func statusReader(r *ownersRig, reads *atomic.Int64, done <-chan struct{}) func(
 // operator condition, not a violation: one line, and the lookup works without the iterator.
 func TestOwnerLookupContracts(t *testing.T) {
 	noop := func() (ownersIterator, error) { return ownersIterator{}, errors.New("unavailable") }
-	full := ownerDeps{parked: func() int { return 0 }, bind: func(uint64, string, string, string, time.Time) bool { return false },
+	full := ownerDeps{parked: func() int { return 0 }, bind: func(uint64, string, string, string, string, time.Time) bool { return false },
 		pass: func(time.Time) int { return 0 }, load: noop, sockets: func() (sockTable, error) { return sockTable{}, nil },
 		snap: func() *snapshot { return nil }, exe: func(uint32) string { return "" }, now: time.Now, log: func(string) {}}
 	contracttest.Panics(t, contract.Precondition, func() { newOwnerLookup(ownerDeps{}, t0) })

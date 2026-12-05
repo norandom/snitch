@@ -130,10 +130,10 @@ func TestOnRecordServesANamedTraceForExitedAncestors(t *testing.T) {
 	carried(t, got, "unknown", "", "curl")
 	line := wireLine(t, got)
 	tail := fmt.Sprintf(`"trace":[{"pid":%d,"program":"npm","path":"/usr/bin/node"},`+
-		`{"pid":%d,"path":"/usr/bin/bash"},{"pid":%d,"program":"make","path":"/usr/bin/make"},{"pid":%d}]}`,
+		`{"pid":%d,"path":"/usr/bin/bash"},{"pid":%d,"program":"make","path":"/usr/bin/make"},{"pid":%d}],"exe":"8:1:100"}`,
 		npm.Pid, bash.Pid, makeStep.Pid, nameless.Pid)
 	if !strings.HasSuffix(line, tail) {
-		t.Fatalf("the trace closes the line:\n got %s\nwant it to end with %s", line, tail)
+		t.Fatalf("the trace comes last but for the executable:\n got %s\nwant it to end with %s", line, tail)
 	}
 	if strings.Contains(line, "traceCut") {
 		t.Fatalf("an uncut trace says nothing about a cut: %s", line)
@@ -226,7 +226,7 @@ func TestOnRecordTraceServesEightSlotsAndTheCutFlag(t *testing.T) {
 				t.Fatalf("cut %v: step %d is %+v", cut, i, step)
 			}
 		}
-		if line := wireLine(t, got); strings.HasSuffix(line, `"traceCut":true}`) != cut {
+		if line := wireLine(t, got); strings.HasSuffix(line, `"traceCut":true,"exe":"8:1:100"}`) != cut {
 			t.Fatalf("cut %v: %s", cut, line)
 		}
 	}

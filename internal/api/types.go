@@ -102,9 +102,15 @@ type Event struct {
 	// Tunnel is the event's tunnel class (TunnelTransport or TunnelInner), absent for an
 	// ordinary flow; TunnelVia is the tunnel interface an inner flow's route leaves through,
 	// sent with every inner mark. The daemon sets both after the kernel's verdict; no rule or
-	// verdict reads them (Req 7.7). They close the event, after the trace.
+	// verdict reads them (Req 7.7). They follow the trace.
 	Tunnel    string `json:"tunnel,omitempty"`
 	TunnelVia string `json:"tunnelVia,omitempty"`
+	// Exe is the identity of the executable as the kernel put it on the event (its filesystem's
+	// device and its inode), sent for a program outside the rules file; a configured program's
+	// event and an event of a task without an executable carry none. Compare it as an opaque
+	// string: equal for one executable file, different for two. The table keys such a program's
+	// rows by it; no rule or verdict reads it (Req 7.7). It closes the event.
+	Exe string `json:"exe,omitempty"`
 }
 
 // The tunnel classes on an event and a row (Req 7.1, 7.4). An ordinary flow carries none.
@@ -151,9 +157,14 @@ type Entry struct {
 	TraceCut bool        `json:"traceCut,omitempty"`
 	// Tunnel and TunnelVia are the class of the row's most recent event, as that event carried
 	// it, an ordinary one included: a row has the class its last event had, so all of the row's
-	// bytes count under it. A row no event made carries none. They close the row.
+	// bytes count under it. A row no event made carries none.
 	Tunnel    string `json:"tunnel,omitempty"`
 	TunnelVia string `json:"tunnelVia,omitempty"`
+	// Exe is the executable identity of the row (Event.Exe; for a row with an origin, the
+	// owner's as the kernel reported it): one row holds one executable's events and bytes, so
+	// two executables that report the same path to the same destination are two rows, told
+	// apart by this. It closes the row.
+	Exe string `json:"exe,omitempty"`
 }
 
 // Summary carries the entries changed since the last one ("summary", id 0).

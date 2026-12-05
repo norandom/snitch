@@ -419,9 +419,9 @@ nobody could name). It has no path and no address, so it never collides with an 
 executable's entry, which carries its path, and it carries `origin: "unresolved"`. Clients
 show it as `unidentified`; the program value on the wire stays `unknown`.
 
-Six optional facts close an entry: `origin` and `comm` (Req 5.3), then the trace (Req 6.4), then
-the tunnel class (Req 7.1, 7.4). A row that needs none sends none, and they come after `verdict`,
-so every older field keeps its place:
+Seven optional facts close an entry: `origin` and `comm` (Req 5.3), then the trace (Req 6.4), then
+the tunnel class (Req 7.1, 7.4), then `exe`. A row that needs none sends none, and they come after
+`verdict`, so every older field keeps its place:
 
 * `origin` marks a row whose bytes were booked without an event, because the daemon looked the
   socket's owner up instead of seeing it connect: `inbound` for a connection a peer opened
@@ -453,6 +453,16 @@ so every older field keeps its place:
   its encrypted packets to peers and its STUN probes to port 3478 from one UDP socket, so bytes of
   either kind are booked to whichever of the two rows that socket's most recent event belongs to.
   A row of bytes booked without an event (every row with an `origin`) carries no class.
+* `exe` is the executable of the row, as on its events ([event](#event)); a row with an `origin`
+  carries its owner's, as the kernel's owner lookup reported it. A row holds one executable's
+  events, counts and bytes: two executables outside the rules file that report the same path
+  to the same destination are two rows with two values of `exe` (a package upgrade's old and
+  new file, two containers, or a process that mounted its own binary over another program's path
+  in a private mount namespace). Key rows by `exe` as well as by program, path, destination and
+  `origin`. A configured program's rows carry none, so the executables the rules file joins
+  under one name share their rows, and so do the `unknown` row and an event's row whose
+  executable the kernel could not determine. A client written before this fact keeps one row
+  per program and destination, so of two such rows it shows the last it received, not both.
 
 ```json
 {"program": "sshd", "path": "/usr/sbin/sshd", "addr": "", "port": 0, "protocol": "", "allowCount": 0, "denyCount": 0, "firstSeen": "2026-10-11T11:50:04Z", "lastSeen": "2026-10-11T11:59:58Z", "lastAllowed": "", "lastBlocked": "", "bytesSent": 4096, "rate": 0, "verdict": "", "origin": "inbound"}
@@ -463,15 +473,15 @@ so every older field keeps its place:
 ```
 
 ```json
-{"program": "unknown", "path": "/usr/sbin/tailscaled", "addr": "203.0.113.9", "port": 41641, "protocol": "udp", "allowCount": 120, "denyCount": 0, "firstSeen": "2026-12-05T09:58:02Z", "lastSeen": "2026-12-05T10:00:01Z", "lastAllowed": "2026-12-05T10:00:01Z", "lastBlocked": "", "bytesSent": 1048576, "rate": 2048, "verdict": "allow-monitor", "comm": "tailscaled", "tunnel": "transport"}
+{"program": "unknown", "path": "/usr/sbin/tailscaled", "addr": "203.0.113.9", "port": 41641, "protocol": "udp", "allowCount": 120, "denyCount": 0, "firstSeen": "2026-12-05T09:58:02Z", "lastSeen": "2026-12-05T10:00:01Z", "lastAllowed": "2026-12-05T10:00:01Z", "lastBlocked": "", "bytesSent": 1048576, "rate": 2048, "verdict": "allow-monitor", "comm": "tailscaled", "tunnel": "transport", "exe": "0:24:1311042"}
 ```
 
 ```json
-{"program": "unknown", "path": "/usr/bin/curl", "addr": "100.100.1.2", "port": 443, "protocol": "tcp", "allowCount": 2, "denyCount": 0, "firstSeen": "2026-12-05T09:59:40Z", "lastSeen": "2026-12-05T10:00:02Z", "lastAllowed": "2026-12-05T10:00:02Z", "lastBlocked": "", "bytesSent": 8192, "rate": 0, "verdict": "allow-monitor", "comm": "curl", "tunnel": "inner", "tunnelVia": "tailscale0"}
+{"program": "unknown", "path": "/usr/bin/curl", "addr": "100.100.1.2", "port": 443, "protocol": "tcp", "allowCount": 2, "denyCount": 0, "firstSeen": "2026-12-05T09:59:40Z", "lastSeen": "2026-12-05T10:00:02Z", "lastAllowed": "2026-12-05T10:00:02Z", "lastBlocked": "", "bytesSent": 8192, "rate": 0, "verdict": "allow-monitor", "comm": "curl", "tunnel": "inner", "tunnelVia": "tailscale0", "exe": "0:24:1310977"}
 ```
 
 ```json
-{"program": "unknown", "path": "/usr/bin/curl", "addr": "203.0.113.7", "port": 443, "protocol": "tcp", "allowCount": 0, "denyCount": 4, "firstSeen": "2026-10-11T11:58:02Z", "lastSeen": "2026-10-11T12:00:07Z", "lastAllowed": "", "lastBlocked": "2026-10-11T12:00:07Z", "bytesSent": 0, "rate": 0, "verdict": "deny-default", "comm": "curl", "trace": [{"pid": 4100, "program": "npm", "path": "/usr/bin/node"}, {"pid": 3990, "path": "/usr/bin/bash"}, {"pid": 3801, "path": "/usr/bin/konsole"}]}
+{"program": "unknown", "path": "/usr/bin/curl", "addr": "203.0.113.7", "port": 443, "protocol": "tcp", "allowCount": 0, "denyCount": 4, "firstSeen": "2026-10-11T11:58:02Z", "lastSeen": "2026-10-11T12:00:07Z", "lastAllowed": "", "lastBlocked": "2026-10-11T12:00:07Z", "bytesSent": 0, "rate": 0, "verdict": "deny-default", "comm": "curl", "trace": [{"pid": 4100, "program": "npm", "path": "/usr/bin/node"}, {"pid": 3990, "path": "/usr/bin/bash"}, {"pid": 3801, "path": "/usr/bin/konsole"}], "exe": "0:24:1310977"}
 ```
 
 ### subscribe
@@ -645,7 +655,7 @@ and is not persisted; TCP 53, DoH, DoT and `/etc/hosts` do not populate it.
 ```
 
 ```json
-{"type": "event", "id": 0, "time": "2026-10-11T12:00:05.5Z", "program": "unknown", "path": "/usr/bin/dig", "pid": 4250, "ppid": 4100, "comm": "dig", "addr": "2620:fe::fe", "port": 53, "protocol": "udp", "verdict": "deny-rule", "rule": {"id": 3, "note": "api check", "source": "/etc/snitch/rules.d/local.toml"}, "hook": "sendmsg", "cookie": 9007199254740993}
+{"type": "event", "id": 0, "time": "2026-10-11T12:00:05.5Z", "program": "unknown", "path": "/usr/bin/dig", "pid": 4250, "ppid": 4100, "comm": "dig", "addr": "2620:fe::fe", "port": 53, "protocol": "udp", "verdict": "deny-rule", "rule": {"id": 3, "note": "api check", "source": "/etc/snitch/rules.d/local.toml"}, "hook": "sendmsg", "cookie": 9007199254740993, "exe": "0:24:1312518"}
 ```
 
 The seven verdicts:
@@ -686,8 +696,8 @@ An event has no trace when the kernel could not capture it (the event is served 
 Req 6.6) or when the process has no ancestor to list: a process directly under init, as the
 main process of a system service is, has none, because the chain stops at init.
 
-Two more optional facts close an event, after the trace: its tunnel class (Req 7.1, 7.4). An
-ordinary flow sends neither.
+Two more optional facts follow the trace: the event's tunnel class (Req 7.1, 7.4). An ordinary
+flow sends neither.
 
 * `tunnel` is `transport` for a tunnel carrier's encrypted traffic to its peer (Tailscale,
   WireGuard in user space, OpenVPN, or a program the operator lists), or `inner` for a flow whose
@@ -703,20 +713,29 @@ class follows the route an unmarked socket would get, so it can be wrong for a s
 a device; what is and is not visible, and why, is in
 [`docs/daemon.md`](../docs/daemon.md#tunnels).
 
+`exe` closes an event: the identity of the executable as the kernel put it on the event, sent
+for a program outside the rules file (`program` is `unknown`) whose executable the kernel
+identified. Compare it as an opaque string, equal for one executable file and different for two;
+it reads as the device of the file's filesystem (`major:minor`, as in the mount table) and the
+file's inode. A process can choose the path it reports (by mounting its own binary over another
+program's path in a private mount namespace) but not this, which names the file it runs. A configured
+program's event carries none: the rules file names it, whichever of its executables ran. No
+rule, verdict or mode reads it (Req 7.7).
+
 ```json
-{"type": "event", "id": 0, "time": "2026-12-05T10:00:01Z", "program": "unknown", "path": "/usr/sbin/tailscaled", "pid": 812, "ppid": 1, "comm": "tailscaled", "addr": "203.0.113.9", "port": 41641, "protocol": "udp", "verdict": "allow-monitor", "rule": null, "hook": "sendmsg", "cookie": 5121, "tunnel": "transport"}
+{"type": "event", "id": 0, "time": "2026-12-05T10:00:01Z", "program": "unknown", "path": "/usr/sbin/tailscaled", "pid": 812, "ppid": 1, "comm": "tailscaled", "addr": "203.0.113.9", "port": 41641, "protocol": "udp", "verdict": "allow-monitor", "rule": null, "hook": "sendmsg", "cookie": 5121, "tunnel": "transport", "exe": "0:24:1311042"}
 ```
 
 ```json
-{"type": "event", "id": 0, "time": "2026-12-05T10:00:02Z", "program": "unknown", "path": "/usr/bin/curl", "pid": 5301, "ppid": 5300, "comm": "curl", "addr": "100.100.1.2", "port": 443, "protocol": "tcp", "verdict": "allow-monitor", "rule": null, "hook": "connect", "cookie": 5122, "trace": [{"pid": 5300, "path": "/usr/bin/bash"}], "tunnel": "inner", "tunnelVia": "tailscale0"}
+{"type": "event", "id": 0, "time": "2026-12-05T10:00:02Z", "program": "unknown", "path": "/usr/bin/curl", "pid": 5301, "ppid": 5300, "comm": "curl", "addr": "100.100.1.2", "port": 443, "protocol": "tcp", "verdict": "allow-monitor", "rule": null, "hook": "connect", "cookie": 5122, "trace": [{"pid": 5300, "path": "/usr/bin/bash"}], "tunnel": "inner", "tunnelVia": "tailscale0", "exe": "0:24:1310977"}
 ```
 
 ```json
-{"type": "event", "id": 0, "time": "2026-10-11T12:00:07Z", "program": "unknown", "path": "/usr/bin/curl", "pid": 4121, "ppid": 4100, "comm": "curl", "addr": "203.0.113.7", "port": 443, "protocol": "tcp", "verdict": "deny-default", "rule": null, "hook": "connect", "cookie": 4242, "trace": [{"pid": 4100, "program": "npm", "path": "/usr/bin/node"}, {"pid": 3990, "path": "/usr/bin/bash"}, {"pid": 3801, "path": "/usr/bin/konsole"}]}
+{"type": "event", "id": 0, "time": "2026-10-11T12:00:07Z", "program": "unknown", "path": "/usr/bin/curl", "pid": 4121, "ppid": 4100, "comm": "curl", "addr": "203.0.113.7", "port": 443, "protocol": "tcp", "verdict": "deny-default", "rule": null, "hook": "connect", "cookie": 4242, "trace": [{"pid": 4100, "program": "npm", "path": "/usr/bin/node"}, {"pid": 3990, "path": "/usr/bin/bash"}, {"pid": 3801, "path": "/usr/bin/konsole"}], "exe": "0:24:1310977"}
 ```
 
 ```json
-{"type": "event", "id": 0, "time": "2026-10-11T12:00:09Z", "program": "unknown", "path": "/usr/bin/curl", "pid": 5120, "ppid": 5119, "comm": "curl", "addr": "203.0.113.7", "port": 80, "protocol": "tcp", "verdict": "deny-default", "rule": null, "hook": "connect", "cookie": 4243, "trace": [{"pid": 5119, "path": "/usr/bin/make"}, {"pid": 5118, "path": "/bin/sh"}, {"pid": 5117, "path": "/usr/bin/python3"}, {"pid": 5116, "path": "/bin/sh"}, {"pid": 5115, "path": "/usr/bin/ninja"}, {"pid": 5114, "path": "/bin/sh"}, {"pid": 5113, "path": "/usr/bin/cmake"}, {"pid": 5112, "path": "/usr/bin/bash"}], "traceCut": true}
+{"type": "event", "id": 0, "time": "2026-10-11T12:00:09Z", "program": "unknown", "path": "/usr/bin/curl", "pid": 5120, "ppid": 5119, "comm": "curl", "addr": "203.0.113.7", "port": 80, "protocol": "tcp", "verdict": "deny-default", "rule": null, "hook": "connect", "cookie": 4243, "trace": [{"pid": 5119, "path": "/usr/bin/make"}, {"pid": 5118, "path": "/bin/sh"}, {"pid": 5117, "path": "/usr/bin/python3"}, {"pid": 5116, "path": "/bin/sh"}, {"pid": 5115, "path": "/usr/bin/ninja"}, {"pid": 5114, "path": "/bin/sh"}, {"pid": 5113, "path": "/usr/bin/cmake"}, {"pid": 5112, "path": "/usr/bin/bash"}], "traceCut": true, "exe": "0:24:1310977"}
 ```
 
 ### summary
@@ -784,6 +803,7 @@ a field maps, the API keeps the name, so the TUI's views port field for field:
 | none | `traceCut` | `true` when the chain goes on above the last of the eight steps a trace holds; the example is under [event](#event) |
 | `remoteName` | `name` | optional; matched rule name, else the most recently learned name |
 | none | `tunnel`, `tunnelVia` | optional; the tunnel class of an event or a row (`transport` or `inner`) and the interface of an inner one; the examples are under [event](#event) |
+| none | `exe` | optional; the executable's identity for a program outside the rules file, part of a row's key; under [event](#event) and [snapshot](#snapshot) |
 
 ## Limits and timing
 
@@ -794,7 +814,7 @@ a field maps, the API keeps the name, so the TUI's views port field for field:
 | queue per client | 1024 messages; what does not fit is dropped and reported with a `dropped` line |
 | write deadline | 5 s; a client slower than that is closed |
 | clients | 64; the 65th gets `too many clients` and is closed |
-| event dedupe | 10 s: the same key (program or path, address, port, protocol) with the same verdict and the same tunnel class is sent once per 10 s, counted every time; a verdict change or a class change is sent at once. The anchor is the last event sent, so a steady stream re-emits once per window |
+| event dedupe | 10 s: the same key (program or path, executable, address, port, protocol) with the same verdict and the same tunnel class is sent once per 10 s, counted every time; a verdict change or a class change is sent at once. The anchor is the last event sent, so a steady stream re-emits once per window |
 | summary | every 2 s, only the rows that changed; the same pass refreshes the snapshot caches |
 | windows | `15m`, `30m`, `1h`, `24h`, `7d`, summed from minute buckets (up to 1 h) or hour buckets (beyond); bucket-aligned: the oldest partial bucket is excluded, so `15m` covers 14 to 15 minutes of wall time and `24h` 23 to 24 hours |
 | rate | bytes of the last 10 s divided by 10 |

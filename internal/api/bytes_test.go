@@ -85,7 +85,7 @@ func TestPendingFoundOnSecondLookupIsBoundNotBooked(t *testing.T) {
 	tb.AddBytes(6, 40, c.now())
 	tb.LookupPass(c.now()) // first run: nothing found
 	c.advance(10 * time.Second)
-	if !tb.BindOwner(6, "sshd", "/usr/sbin/sshd", OriginInbound, c.now()) {
+	if !tb.BindOwner(6, "sshd", "/usr/sbin/sshd", "", OriginInbound, c.now()) {
 		t.Fatal("a cookie the second run finds is bound")
 	}
 	if n := tb.LookupPass(c.now()); n != 0 {
@@ -100,7 +100,7 @@ func TestOwnerBindOutsideProgramStaysUnknownWithItsPath(t *testing.T) {
 	c := newClock()
 	tb := newTable(c)
 	tb.AddBytes(11, 70, c.now())
-	if !tb.BindOwner(11, UnknownProgram, "/opt/bin/tool", OriginEarlier, c.now()) {
+	if !tb.BindOwner(11, UnknownProgram, "/opt/bin/tool", "", OriginEarlier, c.now()) {
 		t.Fatal("an owner outside the rules file binds as unknown, with its path")
 	}
 	row := onlyRow(t, tb.Changed(time.Time{}))
@@ -124,7 +124,7 @@ func TestPendingBytesKeepTheirTimeWhenBound(t *testing.T) {
 	tb := newTable(c)
 	tb.AddBytes(8, 100, c.now())
 	c.advance(65 * time.Minute)
-	if !tb.BindOwner(8, "sshd", "/usr/sbin/sshd", OriginInbound, c.now()) {
+	if !tb.BindOwner(8, "sshd", "/usr/sbin/sshd", "", OriginInbound, c.now()) {
 		t.Fatal("a parked cookie binds to its owner")
 	}
 	for _, w := range []time.Duration{15 * time.Minute, 30 * time.Minute, time.Hour} {
@@ -230,7 +230,7 @@ func TestParkedCountsTheCookiesWithParkedBytes(t *testing.T) {
 		t.Fatalf("a sweep does not age parked bytes: %d", n)
 	}
 	tb.Observe(cookieEv(ev("curl", "1.1.1.1", 443, "allow-rule"), 7))
-	tb.BindOwner(9, "sshd", "/usr/sbin/sshd", OriginInbound, c.now())
+	tb.BindOwner(9, "sshd", "/usr/sbin/sshd", "", OriginInbound, c.now())
 	if n := tb.Parked(); n != 0 {
 		t.Fatalf("a claimed and a bound cookie leave nothing parked: %d", n)
 	}

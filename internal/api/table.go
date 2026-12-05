@@ -22,12 +22,14 @@ const (
 // Key identifies a table entry: the program (name and path), the destination and the protocol.
 // Origin is set only on a row bytes were booked to without an event (facts.go): such a row has
 // no destination, and a program's inbound and earlier rows are two entries. An event's row
-// never carries one.
+// never carries one. Exe is the executable's identity as the kernel reported it (Event.Exe),
+// set by the daemon for a program outside the rules file only: two executables that report one
+// path are two entries, while the executables the rules file joins under one name share theirs.
 type Key struct {
 	Program, Path, Addr string
 	Port                uint16
 	Proto               uint8
-	Origin              string
+	Origin, Exe         string
 }
 
 // entry is a table row: totals, times, the per-window rings and the cookies that feed it.
@@ -73,8 +75,12 @@ func NewTable(now func() time.Time) *Table {
 }
 
 func keyOf(e Event) Key {
-	return Key{Program: e.Program, Path: e.Path, Addr: e.Addr, Port: e.Port, Proto: protoNum(e.Protocol)}
+	return Key{Program: e.Program, Path: e.Path, Addr: e.Addr, Port: e.Port, Proto: protoNum(e.Protocol), Exe: e.Exe}
 }
+
+// exeKeyed reports whether a row of program may carry exe: none, or a program outside the rules
+// file (the daemon sends a configured program without one, so its rows stay joined by its name).
+func exeKeyed(program, exe string) bool { return exe == "" || program == UnknownProgram }
 
 func protoNum(s string) uint8 {
 	switch s {
@@ -102,7 +108,9 @@ func isDeny(verdict string) bool { return strings.HasPrefix(verdict, "deny") }
 // Dedupe old, or the verdict or the tunnel class changed; a duplicate only updates counts and
 // times (Req 2.2). The row takes the event's name, process name and trace when the event carries
 // them, and the event's tunnel class always: an ordinary event clears the mark of the one before.
+// The row is the event's executable's (Key.Exe), so another executable's event changes none of it.
 func (t *Table) Observe(e Event) (fresh bool) {
+	contract.Require(exeKeyed(e.Program, e.Exe), "Observe: only a program outside the rules file is keyed by its executable")
 	now := t.now()
 	t.mu.Lock()
 	defer t.mu.Unlock()
@@ -255,5 +263,5 @@ func (en *entry) view(now time.Time) Entry {
 		Protocol: protoName(en.key.Proto), AllowCount: en.allow, DenyCount: en.deny,
 		FirstSeen: stamp(en.first), LastSeen: stamp(en.lastActive), LastAllowed: stamp(en.lastAllowed),
 		LastBlocked: stamp(en.lastBlocked), BytesSent: en.bytes, Rate: en.buckets.rate(now), Verdict: en.verdict,
-		Origin: en.key.Origin, Comm: en.comm, Trace: en.trace, TraceCut: en.traceCut, Tunnel: en.tunnel, TunnelVia: en.tunnelVia}
+		Origin: en.key.Origin, Comm: en.comm, Trace: en.trace, TraceCut: en.traceCut, Tunnel: en.tunnel, TunnelVia: en.tunnelVia, Exe: en.key.Exe}
 }

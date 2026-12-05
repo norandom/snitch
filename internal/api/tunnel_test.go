@@ -95,7 +95,7 @@ func classOf(t *testing.T, tb *Table, class, via string, bytes uint64) {
 func TestOriginRowsCarryNoClass(t *testing.T) {
 	tb := newTable(newClock())
 	tb.AddBytes(5, 10, t0)
-	if !tb.BindOwner(5, "tailscaled", "/usr/sbin/tailscaled", OriginEarlier, t0) {
+	if !tb.BindOwner(5, "tailscaled", "/usr/sbin/tailscaled", "", OriginEarlier, t0) {
 		t.Fatal("the parked cookie binds")
 	}
 	if row := onlyRow(t, tb.Changed(time.Time{})); row.Tunnel != "" || row.TunnelVia != "" || row.Origin != OriginEarlier {
