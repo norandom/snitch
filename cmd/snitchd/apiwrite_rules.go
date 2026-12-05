@@ -24,6 +24,10 @@ import (
 // overlayHeader is the written overlay's comment line (design "Overlay").
 const overlayHeader = "local rules written by snitchd's API"
 
+// errNoTemporary refuses a rule.add with a ttl: the codec accepts one, but this daemon has no
+// store for temporary rules, and writing the rule into the overlay would make it permanent.
+var errNoTemporary = errors.New("ttl: this daemon does not keep temporary rules yet")
+
 // apiRuleEdit is the server's RuleEdit delegate (the server refused readers already; who is
 // the dispatcher's to audit).
 func (d *daemon) apiRuleEdit(req api.Request, _ uint32) (string, error) {
@@ -31,6 +35,9 @@ func (d *daemon) apiRuleEdit(req api.Request, _ uint32) (string, error) {
 	defer d.editMu.Unlock()
 	switch req.Type {
 	case "rule.add":
+		if req.TTL != "" { // until the temporary store exists (task 4.3): never a permanent rule instead
+			return "", errNoTemporary
+		}
 		return d.ruleAdd(req)
 	case "rule.remove":
 		return d.ruleRemove(req)

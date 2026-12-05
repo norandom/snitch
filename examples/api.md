@@ -641,12 +641,19 @@ quotes the value. A `ttl` on any other request type is refused with
 `ttl: only rule.add takes a time-to-live`. A daemon older than 1.4.0 ignores the field and
 writes a permanent rule, so a client sends `ttl` only to a daemon whose `status.version` is at
 least 1.4.0 (`docs/frontends.md`). Keeping a temporary rule apart from the overlay and dropping
-it at its deadline is the daemon's next step (desktop-split task 4.3); a daemon built before
-that step accepts a valid `ttl` and writes the rule into the overlay as a permanent one.
-A temporary rule is reported with `source: "temporary"` in `rules` and in an event's `rule`.
+it at its deadline is the daemon's next step (desktop-split task 4.3). Until then the request
+decoder accepts a valid `ttl`, and the daemon refuses the request with
+`ttl: this daemon does not keep temporary rules yet` before its own checks of the rule and
+before it writes anything, so the rule does not land in the overlay as a permanent one.
+A temporary rule is to be reported with `source: "temporary"` in `rules` and in an event's
+`rule`.
 
 ```json
 {"type": "rule.add", "id": 14, "program": "curl", "to": "203.0.113.7", "proto": "tcp", "port": 443, "verdict": "deny", "ttl": "15m"}
+```
+
+```json
+{"type": "error", "id": 14, "error": "ttl: this daemon does not keep temporary rules yet"}
 ```
 
 ```json
