@@ -6,15 +6,24 @@ package rules
 // xino when it differs from the kernel's default (CONFIG_OVERLAY_FS_XINO_AUTO); so an absent
 // xino can mean on or off and is answered "may". Layer paths are as the mounter gave them, in
 // the mounter's namespace; a layer is placed on the mount whose mount point is its longest
-// prefix in this table, which a stacked mount or another namespace can get wrong.
+// prefix in this table (of stacked mounts the later row, the one on top), which another
+// namespace can get wrong. A layer on btrfs or on another overlay makes the overlay "may".
 //
 // Fail-safe implications: none on kernel egress; read by Exposures only.
 
 import (
 	"bufio"
+	"errors"
 	"io"
+	"path"
 	"strings"
 )
+
+// errBudget is a read stopped by the caller's time budget.
+var errBudget = errors.New("over the time budget")
+
+// budgetRows is how many rows are read between two asks of the budget.
+const budgetRows = 1024
 
 // maxMountinfoLine is the longest mountinfo row read: an overlay with hundreds of layers
 // writes rows of several KiB, beyond bufio's default token size.
@@ -29,23 +38,27 @@ type mountRow struct {
 }
 
 type mountTable struct {
-	rows  []mountRow
-	byDev map[uint32][]mountRow
+	byPoint map[string]mountRow // mount point -> its row; of stacked mounts the later row
+	byDev   map[uint32][]mountRow
 }
 
-// readMounts reads the whole table; malformed rows are skipped, as devFromMountinfo skips them.
-func readMounts(open func() (io.ReadCloser, error)) (*mountTable, error) {
+// readMounts reads the whole table, asking expired every budgetRows rows; malformed rows are
+// skipped, as devFromMountinfo skips them.
+func readMounts(open func() (io.ReadCloser, error), expired func() bool) (*mountTable, error) {
 	f, err := open()
 	if err != nil {
 		return nil, err
 	}
 	defer func() { _ = f.Close() }()
-	t := &mountTable{byDev: map[uint32][]mountRow{}}
+	t := &mountTable{byPoint: map[string]mountRow{}, byDev: map[uint32][]mountRow{}}
 	sc := bufio.NewScanner(f)
 	sc.Buffer(nil, maxMountinfoLine)
-	for sc.Scan() {
+	for n := 1; sc.Scan(); n++ {
+		if n%budgetRows == 0 && expired() {
+			return nil, errBudget
+		}
 		if r, ok := parseMountRow(sc.Text()); ok {
-			t.rows = append(t.rows, r)
+			t.byPoint[r.point] = r
 			t.byDev[r.dev] = append(t.byDev[r.dev], r)
 		}
 	}
@@ -77,7 +90,8 @@ func parseMountRow(line string) (mountRow, bool) {
 }
 
 // overlayShare decides an overlay: exposed unless all its layers are placed on one filesystem
-// that is not btrfs; can only with the layers on several filesystems and xino=off.
+// that is neither btrfs nor an overlay; can only with the layers on several filesystems and
+// xino=off.
 func (t *mountTable) overlayShare(ovl mountRow) (exposed, can bool, why string) {
 	layers, xino := overlayOptions(ovl.super)
 	devs := map[uint32]bool{}
@@ -86,8 +100,11 @@ func (t *mountTable) overlayShare(ovl mountRow) (exposed, can bool, why string) 
 		if !ok || r.dev == ovl.dev {
 			return true, false, "overlay whose layers are not in this mount table"
 		}
-		if r.fstype == "btrfs" {
+		switch r.fstype {
+		case "btrfs":
 			return true, false, "overlay with a layer on btrfs"
+		case "overlay":
+			return true, false, "overlay with a layer on another overlay"
 		}
 		devs[r.dev] = true
 	}
@@ -124,20 +141,20 @@ func overlayOptions(super string) (layers []string, xino string) {
 	return layers, xino
 }
 
-// holder is the row whose mount point is the longest prefix of the absolute path p; of equal
-// mount points the later row, the mount stacked on top.
+// holder is the row of the longest mount point that is a prefix of the absolute path p: a
+// lookup per directory from p up to "/".
 func (t *mountTable) holder(p string) (mountRow, bool) {
-	best, found := mountRow{}, false
 	if !strings.HasPrefix(p, "/") {
-		return best, false
+		return mountRow{}, false
 	}
-	for _, r := range t.rows {
-		under := r.point == "/" || p == r.point || strings.HasPrefix(p, r.point+"/")
-		if under && (!found || len(r.point) >= len(best.point)) {
-			best, found = r, true
+	for q := path.Clean(p); ; q = path.Dir(q) {
+		if r, ok := t.byPoint[q]; ok {
+			return r, true
+		}
+		if q == "/" {
+			return mountRow{}, false
 		}
 	}
-	return best, found
 }
 
 // unescapeOctal undoes the kernel's \ooo escapes in mountinfo (space, tab, newline, backslash,

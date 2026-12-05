@@ -26,14 +26,15 @@ type snapshot struct {
 	res      *rules.Resolved
 	ent      rules.Entries
 	rulesErr error
-	identity []string // identityWarning's lines for res: for the operator, never read for a map or a verdict
 }
 
 // state hands the current snapshot to the event pump without locks. onPublish, set once
 // before the jobs start, is the API's state event on every publish after it (nil = none).
+// identity is the operator's warning about the published executables (identitywarn.go).
 type state struct {
 	cur       atomic.Pointer[snapshot]
 	onPublish func()
+	identity  identityWatch
 }
 
 func (s *state) current() *snapshot { return s.cur.Load() }
@@ -43,6 +44,13 @@ func (s *state) publish(snap *snapshot) {
 	if s.onPublish != nil {
 		s.onPublish()
 	}
+}
+
+// announce follows a publish whose maps are applied: the summary line, then the identity
+// warning's detection (logged when its lines change).
+func (s *state) announce(snap *snapshot, compiled int, log func(string)) {
+	fmt.Println(summaryWith(snap, compiled))
+	s.identity.update(snap.res, s.current, log)
 }
 
 // putDel is the two map operations apply needs, as delegates so tests use a recorder.
@@ -106,7 +114,7 @@ func loadRules(path, overlay string, notice func(string)) (*snapshot, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &snapshot{res: res, ent: rules.Encode(res), rulesErr: overlayErr, identity: identityWarning(res)}, nil
+	return &snapshot{res: res, ent: rules.Encode(res), rulesErr: overlayErr}, nil
 }
 
 // mergeOverlay lays the overlay file over base. No overlay path or no file: base unchanged.

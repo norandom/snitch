@@ -7,13 +7,14 @@ package rules
 // are on several filesystems and whose inode numbers are not made unique (xino off), files of
 // two layers keep their own inode numbers under the overlay's one device (kernel
 // Documentation/filesystems/overlayfs.rst, "Inode properties" and "xino"). The result is text
-// for the operator: `snitchd check`, the daemon's log and the status.
+// for the operator: `snitchd check` and the daemon's log.
 //
 // Fail-safe implications: none on kernel egress. Nothing here changes a Resolved, an identity,
 // an entry or a map, and no verdict reads the result. The mount table is read once per call;
 // a table that cannot be read gives no exposures and a note, never an error for the rules.
 
 import (
+	"errors"
 	"io"
 	"sort"
 )
@@ -32,16 +33,31 @@ type Exposure struct {
 // maxExposureMounts bounds the mount points one Exposure lists.
 const maxExposureMounts = 3
 
+// noteBudget is the note of a detection stopped by its time budget.
+const noteBudget = "identity check stopped: over its time budget"
+
 // Exposures reads the mount table once through open and returns, sorted by program name, one
 // Exposure per program and exposed filesystem holding one of its resolved executables. A
 // device the table has no row for (the stat fallback of FS.Identity) is not reported. With
 // nothing resolved the table is not read. note is set, and the list empty, when the table
-// could not be read.
+// could not be read (a row longer than maxMountinfoLine included).
 func Exposures(res *Resolved, open func() (io.ReadCloser, error)) (list []Exposure, note string) {
+	return ExposuresWithin(res, open, nil)
+}
+
+// ExposuresWithin is Exposures that asks expired (nil: never) while it reads and classifies,
+// and stops with a note and no list once it answers true.
+func ExposuresWithin(res *Resolved, open func() (io.ReadCloser, error), expired func() bool) (list []Exposure, note string) {
 	if res == nil || len(res.Programs) == 0 {
 		return nil, ""
 	}
-	tab, err := readMounts(open)
+	if expired == nil {
+		expired = func() bool { return false }
+	}
+	tab, err := readMounts(open, expired)
+	if errors.Is(err, errBudget) {
+		return nil, noteBudget
+	}
 	if err != nil {
 		return nil, "identity check skipped: mount table not read: " + err.Error()
 	}
@@ -49,6 +65,9 @@ func Exposures(res *Resolved, open func() (io.ReadCloser, error)) (list []Exposu
 	seen := map[progDev]bool{}
 	byDev := map[uint32]*Exposure{}
 	for key, id := range res.Programs {
+		if expired() {
+			return nil, noteBudget
+		}
 		if pd := (progDev{id, key.Dev}); !seen[pd] {
 			seen[pd] = true
 			if e := tab.exposureCached(key.Dev, byDev); e != nil {

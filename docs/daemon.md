@@ -40,31 +40,48 @@ process. Two different files can have the same pair:
   anew, and an unprivileged user can create a subvolume in a directory they can write to.
 - **overlayfs** whose layers are on several filesystems, mounted with `xino=off`: files of two
   layers keep their own inode numbers under the overlay's one device (the kernel's
-  `Documentation/filesystems/overlayfs.rst`, "Inode properties"). When the mount table does not
-  show `xino`, the kernel's built-in default applies, and the check cannot tell which.
+  `Documentation/filesystems/overlayfs.rst`, "Inode properties"). An overlay nested over such
+  an overlay shows two files with one inode number too.
 - **a reused inode number**: a deleted executable's number can be given to a new file on the
   same filesystem, until the next resolution (every 10 s) sees the change.
 
-So where a configured executable is on such a filesystem, a local user of this host can make
-another binary pass as that program and get its rules. This has been worked out from the
-kernel source and the project's code, not demonstrated end to end. Making the subvolume part
-of the identity is tracked as `identity-subvolume`.
+So where a configured executable is on such a filesystem, a local user who can write
+somewhere on that filesystem can make another binary pass as that program and get its rules.
+This was worked out from the kernel source and the project's code; it has not been
+demonstrated end to end. Making the subvolume part of the identity is tracked as
+`identity-subvolume`.
 
-`snitchd check` prints a warning per affected program on stderr (ten at most, then a count),
-and the daemon logs the same lines when it loads the rules. The exit status of `check` does
-not change, verdicts do not change, and the daemon keeps running. For a host with `/` and
-`/home` as subvolumes of one btrfs filesystem:
+`snitchd check` prints a warning on stderr for each program and exposed filesystem (ten such
+entries at most, then a count of the rest), after the summary. The daemon logs the same lines
+at startup and again whenever they change, and logs that the warning no longer applies when
+it is gone. The exit status of `check` does not change, verdicts do not change, and the daemon
+keeps running. For a host with `/` and `/home` as subvolumes of one btrfs filesystem:
 
 ```
 snitchd check: warning: curl: on btrfs at /, /home: another file can carry this program's identity (btrfs subvolumes share one device and each numbers its inodes anew)
-snitchd check: warning: on these filesystems a local user of this host can make another binary pass as these programs and get their rules; verdicts are unchanged and the daemon keeps running; keep user-writable space off these filesystems (docs/daemon.md, "Program identity"; tracked as identity-subvolume)
+snitchd check: warning: a local user who can write somewhere on these filesystems can make another binary pass as these programs and get their rules (worked out from the kernel source, not demonstrated end to end); verdicts are unchanged and the daemon keeps running; keep user-writable space off these filesystems (docs/daemon.md, "Program identity"; tracked as identity-subvolume)
 ```
 
-"may" instead of "can" means the mount table cannot tell (an overlay at the kernel's default
-`xino`, or one whose layers are not in this mount namespace). The reused inode number is not
-detected. What to do today: keep space that other users can write to (home directories,
-`/tmp`, anything they can create subvolumes in) off the filesystem that holds the configured
-executables, or keep those executables on a filesystem such as ext4 or xfs.
+"may" instead of "can" means the mount table cannot tell. That is an overlay whose layers are
+on several filesystems with `xino=on`, `xino=auto` or no `xino` shown (the kernel's built-in
+default, which the table does not show), or one with a layer on btrfs or on another overlay,
+or one whose layers are not in this mount namespace or are given as relative paths (container
+runtimes do this).
+
+Not detected: bcachefs (its subvolumes and snapshots share one superblock; not examined),
+fuse-overlayfs and other FUSE mounts a user owns, and a reused inode number. ZFS datasets each
+have their own superblock and are believed not to be exposed. When the mount table cannot be
+read, or has a row longer than 1 MiB, or the check runs past its budget of one second (looked
+at between steps), a note says the check was skipped or stopped, and nothing is said about the
+programs.
+
+What to do today: keep space that other users can write to (home directories, `/tmp`,
+`/var/tmp`, which is world-writable on almost every btrfs root, and anything they can create
+subvolumes in) off the filesystem that holds the configured executables, or keep those
+executables on a filesystem such as ext4 or xfs. On the default layouts of Fedora and openSUSE,
+where `/`, `/home` and `/var` are subvolumes of one btrfs filesystem, that means moving these
+directories to another filesystem (repartitioning); short of that, on such a host, rules cannot
+be relied on against local users until `identity-subvolume` is fixed.
 
 ## Fail-safes
 

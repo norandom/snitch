@@ -3,9 +3,7 @@ package main
 import (
 	"context"
 	"fmt"
-	"maps"
 	"os"
-	"slices"
 	"sync"
 	"syscall"
 	"time"
@@ -89,13 +87,23 @@ func stampOf(path string) (fileStamp, bool) {
 // reload an invalid overlay is a failure like an invalid base (the previous rules stay, the
 // loader's startup fallback is not taken); any failure is recorded for the facts and a
 // successful full reload clears it (a re-resolve reads no file, so it leaves the record).
+// The identity warning runs after the lock is released, for a snapshot already in the maps.
 func (r *reloader) reload(full bool) bool {
+	published, ok := r.reloadLocked(full)
+	if published != nil {
+		r.st.identity.update(published.res, r.st.current, r.log)
+	}
+	return ok
+}
+
+// reloadLocked is reload's work under the lock; published is the snapshot it made current.
+func (r *reloader) reloadLocked(full bool) (published *snapshot, ok bool) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	cur := r.st.current()
 	next, ch, err := r.next(cur, full)
 	if err == nil && !full && ch.Empty() {
-		return true // a re-resolve that changed nothing: no apply, no publish, no summary line
+		return nil, true // a re-resolve that changed nothing: no apply, no publish, no summary line
 	}
 	if err == nil {
 		err = applyWith(r.programs, r.rules, ch, r.evictor(next))
@@ -103,7 +111,7 @@ func (r *reloader) reload(full bool) bool {
 	if err != nil {
 		r.lastErr, r.lastErrAt = err, r.clock()
 		r.log(fmt.Sprintf("reload failed, keeping the previous rules: %v", err))
-		return false
+		return nil, false
 	}
 	contract.Invariant(r.st.current() == cur, "the base snapshot moved during a reload")
 	if full {
@@ -114,8 +122,8 @@ func (r *reloader) reload(full bool) bool {
 	if r.after != nil {
 		r.after(next)
 	}
-	announce(cur, next, full, r.compiledCount(), r.log)
-	return true
+	fmt.Println(summaryWith(next, r.compiledCount()))
+	return next, true
 }
 
 // next builds the candidate snapshot (a full load, or a re-resolve of the current file) and
@@ -138,28 +146,13 @@ func (r *reloader) next(cur *snapshot, full bool) (*snapshot, rules.Changes, err
 }
 
 // reresolve keeps the parsed file (and its startup record) and only looks at the executables
-// again; the identity warning is computed again only when the executables changed.
+// again.
 func reresolve(cur *snapshot, notice func(string)) (*snapshot, error) {
 	res, err := rules.Resolve(cur.res.File, rules.OSFS(notice))
 	if err != nil {
 		return nil, err
 	}
-	identity := cur.identity
-	if !maps.Equal(cur.res.Programs, res.Programs) {
-		identity = identityWarning(res)
-	}
-	return &snapshot{res: res, ent: rules.Encode(res), rulesErr: cur.rulesErr, identity: identity}, nil
-}
-
-// announce prints the summary of a published snapshot and logs its identity warning on a full
-// load, or when a re-resolve changed it: once per load, not on every pass.
-func announce(prev, next *snapshot, full bool, compiled int, log func(string)) {
-	fmt.Println(summaryWith(next, compiled))
-	if full || prev == nil || !slices.Equal(prev.identity, next.identity) {
-		for _, line := range next.identity {
-			log(line)
-		}
-	}
+	return &snapshot{res: res, ent: rules.Encode(res), rulesErr: cur.rulesErr}, nil
 }
 
 // watchFile polls every path in r.paths and reloads fully when one changed (or appeared or
