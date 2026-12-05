@@ -739,8 +739,13 @@ elif cmd == "pty-tunnel":
               f"{' via ' + e['tunnelVia'] if e.get('tunnelVia') else ''}, bytesSent {e.get('bytesSent')}")
         return e
 
-    if not (api_row(tdest, "transport").get("bytesSent") or 0) > 0:
+    _, st = api_exchange({"type": "status", "id": 2})
+    counting = (st.get("status") or {}).get("counting") is not False
+    sent = api_row(tdest, "transport").get("bytesSent") or 0
+    if counting and not sent > 0:
         raise RuntimeError("the transport row has no bytes: the graph's transport line would stay blank")
+    if not counting:
+        print("api: byte counting is off: the graph's transport line is blank by design, so it is not read (tunnel-check's T3.8 agrees)")
     targets = {tdest: (["[transport]"], "T", "tunnel transport")}
     if via != "-":
         if api_row(idest, "inner").get("tunnelVia") != via:
@@ -794,7 +799,7 @@ elif cmd == "pty-tunnel":
         if sess.wait_for("EGRESS", timeout=4.0, since=mark) is None:
             raise RuntimeError("the egress graph did not open on 'e'")
         sess.drain(0.8)
-        for key, want in ((None, "tunnel transport left out: "), (b"v", "tunnel transport included: ")):
+        for key, want in ((None, "tunnel transport left out: "), (b"v", "tunnel transport included: ")) if counting else ():
             if key:
                 sess.send(key, pause=0.3)
             line = [l.strip() for l in sess.repaint().split("\n") if want in l]

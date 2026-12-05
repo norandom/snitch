@@ -1,0 +1,4 @@
+link lo
+link ens18
+link docker0
+link snitcht4321

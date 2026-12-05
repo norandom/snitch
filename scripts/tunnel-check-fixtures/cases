@@ -1,33 +1,42 @@
-# The replay cases of scripts/tunnel-check.sh selftest: the files of one recorded run and the
-# verdict its checks (T2, T3, T4, T6) must give (pass: exit 0; fail: exit 1 or more, one per
-# failed check). A run's files: the facts the run wrote (pids, paths, the interface, the
-# kernel's routes, what it found of Tailscale), the status before the synthetic tunnel and after
-# the read, the subscription as recorded (events-*.jsonl, one line per line the daemon sent),
-# the 15m snapshot, and the links and routes left after the helper ended. The recordings are
-# written in the daemon's shapes (examples/api.md) for a host with python3.14 at /usr/bin and
-# tailscaled at /usr/sbin; the paths need not exist. ok is a passing run on a host without
-# Tailscale, tailscale one with it, exit-node one with an exit node set (198.51.100.9 is then
-# routed into tailscale0, so its inner flow names tailscale0); every failing case breaks one
-# check, named in its name.
+# The replay cases of scripts/tunnel-check.sh selftest: the files of one run and the checks of T2,
+# T3, T4 and T6 that must fail on them, exactly ("-": none; the selftest compares the set of FAIL
+# ids). A run's files: the facts the run wrote (pids and start times, paths, the device it made and
+# its interface index, the kernel's routes, the subscription line at which the flows started, what
+# it found of Tailscale), the status before the synthetic tunnel and after the read, the
+# subscription (events-*.jsonl, one line per line the daemon sends), the 15m snapshot, and the links
+# and routes left after the helper ended.
 #
-# name                  verdict  facts            status-before                    status-after                 events                               snapshot                after
-ok                      pass     facts-ok         status-before-ok.json            status-after-ok.json         events-ok.jsonl                      snapshot-ok.json        after-ok.txt
-list-problem-only       pass     facts-ok         status-before-list-problem.json  status-after-ok.json         events-ok.jsonl                      snapshot-ok.json        after-ok.txt
-tailscale               pass     facts-tailscale  status-before-tailscale.json     status-after-tailscale.json  events-tailscale.jsonl               snapshot-ok.json        after-tailscale.txt
-exit-node               pass     facts-exitnode   status-before-tailscale.json     status-after-tailscale.json  events-exitnode.jsonl                snapshot-exitnode.json  after-tailscale.txt
-old-daemon              fail     facts-ok         status-before-old.json           status-after-ok.json         events-ok.jsonl                      snapshot-ok.json        after-ok.txt
-holders-not-checked     fail     facts-ok         status-before-unchecked.json     status-after-ok.json         events-ok.jsonl                      snapshot-ok.json        after-ok.txt
-problem-line            fail     facts-ok         status-before-problem.json       status-after-ok.json         events-ok.jsonl                      snapshot-ok.json        after-ok.txt
-helper-not-held         fail     facts-ok         status-before-ok.json            status-after-not-held.json   events-ok.jsonl                      snapshot-ok.json        after-ok.txt
-missing-transport-mark  fail     facts-ok         status-before-ok.json            status-after-ok.json         events-no-transport-mark.jsonl       snapshot-ok.json        after-ok.txt
-mark-on-dns-event       fail     facts-ok         status-before-ok.json            status-after-ok.json         events-dns-marked.jsonl              snapshot-ok.json        after-ok.txt
-stun-only-before-scan   fail     facts-ok         status-before-ok.json            status-after-ok.json         events-stun-before-only.jsonl        snapshot-ok.json        after-ok.txt
-inner-wrong-interface   fail     facts-ok         status-before-ok.json            status-after-ok.json         events-inner-wrong-via.jsonl         snapshot-ok.json        after-ok.txt
-verdict-changed         fail     facts-ok         status-before-ok.json            status-after-ok.json         events-verdict-changed.jsonl         snapshot-ok.json        after-ok.txt
-slow-counter            fail     facts-ok         status-before-ok.json            status-after-slow.json       events-ok.jsonl                      snapshot-ok.json        after-ok.txt
-event-lost-grew         fail     facts-ok         status-before-ok.json            status-after-lost.json       events-ok.jsonl                      snapshot-ok.json        after-ok.txt
-events-dropped          fail     facts-ok         status-before-ok.json            status-after-ok.json         events-dropped.jsonl                 snapshot-ok.json        after-ok.txt
-transport-row-no-bytes  fail     facts-ok         status-before-ok.json            status-after-ok.json         events-ok.jsonl                      snapshot-no-bytes.json  after-ok.txt
-leftover-interface      fail     facts-ok         status-before-ok.json            status-after-ok.json         events-ok.jsonl                      snapshot-ok.json        after-leftover.txt
-tailscale-unmarked      fail     facts-tailscale  status-before-tailscale.json     status-after-tailscale.json  events-tailscale-unmarked.jsonl      snapshot-ok.json        after-tailscale.txt
-tailscale-tcp-marked    fail     facts-tailscale  status-before-tailscale.json     status-after-tailscale.json  events-tailscale-tcp-marked.jsonl    snapshot-ok.json        after-tailscale.txt
+# These recordings are HAND-WRITTEN in the daemon's shapes (examples/api.md) and in the order of
+# its documented timing; none was captured from a daemon. They are for a host with python3.14 at
+# /usr/bin and tailscaled at /usr/sbin; the paths need not exist. The flows start (line 6, go_line)
+# only after the status held the device, so every event of the helper and the client from line 6
+# on is judged; flows-started-early and started-before-scan show what the daemon does with flows
+# that come before a process scan saw their holder (inner via the device: docs/daemon.md, Tunnels).
+#
+# name                    fails             facts                    status-before                    status-after                    events                               snapshot                after
+ok                        -                 facts-ok                 status-before-ok.json            status-after-ok.json            events-ok.jsonl                      snapshot-ok.json        after-ok.txt
+list-problem-only         -                 facts-ok                 status-before-list-problem.json  status-after-ok.json            events-ok.jsonl                      snapshot-ok.json        after-ok.txt
+tailscale                 -                 facts-tailscale          status-before-tailscale.json     status-after-tailscale.json     events-tailscale.jsonl               snapshot-ok.json        after-tailscale.txt
+exit-node                 -                 facts-exitnode           status-before-tailscale.json     status-after-tailscale.json     events-exitnode.jsonl                snapshot-exitnode.json  after-tailscale.txt
+tailscale-listed-tcp      -                 facts-listed-tcp         status-before-tailscale.json     status-after-tailscale.json     events-tailscale-listed-tcp.jsonl    snapshot-ok.json        after-tailscale.txt
+flows-started-early       -                 facts-ok                 status-before-ok.json            status-after-ok.json            events-flows-started-early.jsonl     snapshot-ok.json        after-ok.txt
+counting-off-no-bytes     -                 facts-ok                 status-before-ok.json            status-after-counting-off.json  events-ok.jsonl                      snapshot-no-bytes.json  after-ok.txt
+foreign-interface         -                 facts-foreign-interface  status-before-ok.json            status-after-ok.json            events-ok.jsonl                      snapshot-ok.json        after-foreign.txt
+old-daemon                T2.1              facts-ok                 status-before-old.json           status-after-ok.json            events-ok.jsonl                      snapshot-ok.json        after-ok.txt
+holders-not-checked       T2.2              facts-ok                 status-before-unchecked.json     status-after-ok.json            events-ok.jsonl                      snapshot-ok.json        after-ok.txt
+problem-line              T2.3              facts-ok                 status-before-problem.json       status-after-ok.json            events-ok.jsonl                      snapshot-ok.json        after-ok.txt
+helper-not-held           T3.1              facts-ok                 status-before-ok.json            status-after-not-held.json      events-ok.jsonl                      snapshot-ok.json        after-ok.txt
+flows-not-started         T3.1              facts-not-started        status-before-ok.json            status-after-not-held.json      events-ok.jsonl                      snapshot-ok.json        after-ok.txt
+missing-transport-mark    T3.2              facts-ok                 status-before-ok.json            status-after-ok.json            events-no-transport-mark.jsonl       snapshot-ok.json        after-ok.txt
+started-before-scan       T3.2,T3.3,T3.4    facts-no-go-line         status-before-ok.json            status-after-ok.json            events-started-before-scan.jsonl     snapshot-ok.json        after-ok.txt
+mark-on-dns-event         T3.3              facts-ok                 status-before-ok.json            status-after-ok.json            events-dns-marked.jsonl              snapshot-ok.json        after-ok.txt
+stun-none-after-go        T3.4              facts-ok                 status-before-ok.json            status-after-ok.json            events-stun-none-after-go.jsonl      snapshot-ok.json        after-ok.txt
+inner-wrong-interface     T3.5              facts-ok                 status-before-ok.json            status-after-ok.json            events-inner-wrong-via.jsonl         snapshot-ok.json        after-ok.txt
+verdict-changed           T3.6              facts-ok                 status-before-ok.json            status-after-ok.json            events-verdict-changed.jsonl         snapshot-ok.json        after-ok.txt
+slow-counter              T3.7              facts-ok                 status-before-ok.json            status-after-slow.json          events-ok.jsonl                      snapshot-ok.json        after-ok.txt
+event-lost-grew           T3.7              facts-ok                 status-before-ok.json            status-after-lost.json          events-ok.jsonl                      snapshot-ok.json        after-ok.txt
+events-dropped            T3.7              facts-ok                 status-before-ok.json            status-after-ok.json            events-dropped.jsonl                 snapshot-ok.json        after-ok.txt
+transport-row-no-bytes    T3.8              facts-ok                 status-before-ok.json            status-after-ok.json            events-ok.jsonl                      snapshot-no-bytes.json  after-ok.txt
+leftover-interface        T6.1,T6.2         facts-ok                 status-before-ok.json            status-after-ok.json            events-ok.jsonl                      snapshot-ok.json        after-leftover.txt
+tailscale-unmarked        T4.3              facts-tailscale          status-before-tailscale.json     status-after-tailscale.json     events-tailscale-unmarked.jsonl      snapshot-ok.json        after-tailscale.txt
+tailscale-tcp-marked      T4.4              facts-tailscale          status-before-tailscale.json     status-after-tailscale.json     events-tailscale-tcp-marked.jsonl    snapshot-ok.json        after-tailscale.txt

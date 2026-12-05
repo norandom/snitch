@@ -1,7 +1,9 @@
 // selftest_test.go runs the replay selftests of the root-check helpers beside it: the checks of
 // scripts/owners-check.sh (desktop-split 2.7) and scripts/tunnel-check.sh (desktop-split
-// increment 5) over their recorded API output (owners-check-fixtures, tunnel-check-fixtures),
-// each case against the verdict its cases file names. The checks themselves run only as root on
+// increment 5) over their fixtures (owners-check-fixtures, tunnel-check-fixtures): API replies
+// written by hand in the daemon's shapes, none captured from a daemon. Each case is held to what
+// its cases file names (owners-check: the verdict; tunnel-check: the exact failing check ids).
+// The checks themselves run only as root on
 // the dev VM (sudo scripts/root-checks.sh); this is the part of them that needs no root, no
 // daemon and no kernel program, so `go test ./...` and the pipeline's go check run it.
 //
