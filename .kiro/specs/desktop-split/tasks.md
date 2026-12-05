@@ -1207,3 +1207,44 @@ Rules for this spec:
   `tui.log`, then T3.1's tunnels line and held wait, T3.8's bytes, T2.3's problems, and the
   `== restore` line with the two kill-switch readings.
   Still queued: the executable's identity in the API row key (the shared-row forgery).
+- THE SHARED-ROW FIX (2026-12-06; e7bf336, c03f01f, b6233d4, 35593e2 and the controller's
+  three one-line wording fixes; two review rounds, APPROVED). A row of a program outside
+  the rules file is keyed by the identity the kernel put on the event as well (new optional
+  wire fact `exe`, `major:minor:inode`, opaque; on events and rows of program `unknown`
+  only). Configured programs carry none and stay joined under their name. The bind-mount
+  forgery of the 5.3 note now yields two rows; the forger's bytes count on its own row as
+  ordinary. Clients key on `exe`; the terminal UI numbers same-titled rows ` #1`, ` #2`
+  (the number only tells them apart: its order follows the identity string, which a
+  process can steer) and the pane shows `exe <id>` where it fits whole. Honest splits: a
+  package upgrade's old and new file, two containers with one path text. An OLD client
+  with a new daemon shows one of two such rows (accepted: it arises only where the old
+  daemon merged them; daemon and clients ship at one version). For the release note: rows
+  of programs outside the rules file gain the optional `exe` fact and may appear as two
+  rows where they were one; front ends should key rows by it; a terminal UI started before
+  the upgrade must be restarted. Still possible: running the carrier's own file; a question
+  that looks like another program's (keyed by path; the rule written lands on the real
+  file, so a Block cuts the real program); the identity collisions below.
+- SECURITY, PRE-EXISTING, NOT FIXED (found by the reviewer of the shared-row fix; roadmap
+  item `identity-subvolume`). The kernel program reads `exe->f_inode->i_ino` and
+  `i_sb->s_dev` (bpf/snitch.bpf.c, about lines 446 to 452) and looks the pair up in the
+  `programs` map; the daemon fills the map the same way (internal/rules/identity.go, about
+  lines 80 to 95). On btrfs all subvolumes share the superblock device and each numbers its
+  inodes anew. Attack: (1) a local unprivileged user reads a configured executable's inode
+  number with stat; (2) in a subvolume of the same filesystem (one they can write to, such
+  as `@home` beside `@`, or a fresh one from `btrfs subvolume create`), they create files
+  until one has that number; (3) they copy their binary into it and run it; (4) the kernel
+  maps the process to the configured program. Gain in enforce: that program's allow rules,
+  including by name. In monitor: traffic labelled and logged as that program with
+  `allow-rule`, unasked by the tray. Exposed: a host where a configured executable is on
+  btrfs and a local user can create files on the same filesystem (the default layout of
+  Fedora and openSUSE; Debian and Ubuntu when installed on btrfs). Also an overlayfs over
+  several filesystems without `xino`, and a reused inode number. Verified: the keying in
+  the code; in the kernel source, unrestricted subvolume creation and per-subvolume inode
+  counters; the overlayfs collision, reproduced unprivileged. Inference, never run: the
+  shared superblock device (the project's own resolver relies on it), reaching a chosen
+  inode number, the bypass end to end. Fixes seen: the subvolume in the identity (kernel
+  C through CO-RE with btrfs BTF, `STATX_SUBVOL` in the daemon; bindings, verifier, root
+  tests, a fallback without btrfs BTF); a warning in `snitchd check` and the status for
+  executables on btrfs or such an overlay (cheap, closes nothing); refusing to resolve
+  rules there (breaks honest btrfs hosts); keeping user-writable space off the filesystem
+  of the configured executables.

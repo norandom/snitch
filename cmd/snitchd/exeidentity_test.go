@@ -122,7 +122,8 @@ func TestAConfiguredProgramNamedUnknownBindsWithoutAnExecutable(t *testing.T) {
 // observation, trial or kill switch path reads it. What this source check cannot see: the same as
 // the tunnel guard's (reflection, a function value, an encoded line searched as text), and a
 // comparison of two whole events or rows (reflect.DeepEqual; == does not compile on them, and an
-// api.Key is named, so counted) that never names the field.
+// api.Key is named, so counted) that never names the field, and a composite literal of an alias
+// of an api type (type ev = api.Event; ev{Exe: ...}), which this check does not resolve.
 func TestOnlyTheEventAndTheOwnerBindingMakeTheIdentity(t *testing.T) {
 	files, err := filepath.Glob("*.go")
 	if err != nil {

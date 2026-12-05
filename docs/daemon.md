@@ -269,7 +269,7 @@ Labels that can mislead:
     create files until one has the carrier's inode number, write their binary into it and run
     it: their rows are the carrier's again, without any mount. An overlayfs whose layers lie on
     different filesystems, mounted without `xino`, can show one identity for two of its files. A
-    deleted file's inode number is given to a later file.
+    deleted file's inode number can be given to a later file.
 
   The tray's questions about such a user's events, the learned rules and the rules written from
   their rows name the path, and the daemon resolves a rule's path in its own mount namespace:

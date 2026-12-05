@@ -718,11 +718,11 @@ a device; what is and is not visible, and why, is in
 device of its filesystem (`major:minor`, as in the mount table) and its inode number, sent for a
 program outside the rules file (`program` is `unknown`) whose executable the kernel identified.
 Compare it as an opaque string. Two files of one ordinary filesystem that exist at the same time
-have different values; three cases give two files one value. The subvolumes of one btrfs
+have different values; at least three cases give two files one value. The subvolumes of one btrfs
 filesystem share its device and each numbers its inodes anew, so a user who can create a
 subvolume can create files until one has the inode number of another program's file. An overlayfs
 whose layers lie on different filesystems, mounted without `xino`, can show one value for two of
-its files. A deleted file's inode number is given to a later file. This identity is the one the
+its files. A deleted file's inode number can be given to a later file. This identity is the one the
 daemon already matches the rules file's executables by, not one the row key adds. A process can
 choose the path it reports (by mounting its own binary over another program's path in a private
 mount namespace); that does not change this value. A configured program's event carries none:
