@@ -13,20 +13,27 @@
 # What it does, and nothing else:
 #   1. builds the daemon as you (not root), from the tree under test
 #   2. DNS tap root tests: scripts/dns-progtest.sh (cgroup_skb programs; any kernel with BTF),
-#      including the hostile-input corpus (TestDNSProgCorpus)
+#      including the hostile-input corpus (TestDNSProgCorpus); then the tunnel root test
+#      (desktop-split 5.1, `scripts/tunnel-check.sh gotest`): internal/tunnel's root-tagged test as
+#      root, and every interface it made in the host namespace gone afterwards
 #   3. only where `bpf` is in the active LSM list (the dev VM): first a bounded MONITOR-mode
 #      run of the previous release under the client load (desktop-split 3.4: short-lived
 #      python3 clients, each a UDP connect to a TEST-NET address and an exit; a UDP connect
 #      sends no packet), its lost-event counter printed. Then a bounded MONITOR-mode run of the
-#      built daemon for 120 s on a private socket, with scripts/api-check.sh against it as
-#      you, the same client load (its lost-event counter printed and compared: the rate must
-#      not be above the previous release's), scripts/tui-check.sh --trace (no row titled
+#      built daemon for 180 s (run_s below) on a private socket, with scripts/api-check.sh
+#      against it as you, the same client load (its lost-event counter printed and compared:
+#      the rate must not be above the previous release's), scripts/tui-check.sh --trace (no row titled
 #      unknown, a trace of at least three levels for the exited clients' row, in the API and on the
 #      screen), then scripts/owners-check.sh (desktop-split 5.4): the owners iterator's first
 #      load, and a loopback listener and a connection older than the daemon, both named with
-#      their origin over the API. A failed owners setup fails that step; the monitor run goes
-#      on. Never enforce mode. If snitchd.service is active it is stopped for the runs (that
-#      only detaches the programs: everything is allowed meanwhile) and started again after.
+#      their origin over the API, then `scripts/tunnel-check.sh run` (desktop-split increment 5):
+#      the status's tunnels section, a synthetic tunnel in 198.51.100.0/24 (transport, inner and
+#      unmarked flows, verdicts unchanged, the terminal UI's marks), the real Tailscale tunnel when
+#      tailscaled holds tailscale0, and the synthetic interface gone afterwards (that step takes
+#      about 30 to 40 s when it passes; its own bounds add up to about 150 s, reached only while
+#      something it waits for does not come). A failed owners setup fails that step; the monitor
+#      run goes on. Never enforce mode. If snitchd.service is active it is stopped for the runs
+#      (that only detaches the programs: everything is allowed meanwhile) and started again after.
 #      The kill switch value found at the start is restored on exit.
 # exit 0 every step that ran passed, 1 a step failed, 2 usage or not run through sudo
 set -u
@@ -77,13 +84,15 @@ fi
 
 echo "== 2 DNS root tests"
 if scripts/dns-progtest.sh; then echo "RESULT dns-progtest PASS"; else echo "RESULT dns-progtest FAIL"; rc=1; fi
+tunnel="$repo/scripts/tunnel-check.sh"
+if "$tunnel" gotest; then echo "RESULT tunnel-root-test PASS"; else echo "RESULT tunnel-root-test FAIL"; rc=1; fi
 
 if ! grep -qw bpf /sys/kernel/security/lsm; then
   echo "== 3 SKIPPED: bpf is not in the active LSM list here; run this script on the dev VM"
   echo "== done rc=$rc"; exit $rc
 fi
 
-echo "== 3 bounded monitor runs: previous release under load; this build + API, load, trace, owners checks"
+echo "== 3 bounded monitor runs: previous release under load; this build + API, load, trace, owners, tunnel checks"
 kill_map=/sys/fs/bpf/snitch/kill
 kill_before=""
 [ -e "$kill_map" ] && kill_before=$(bpftool -j map lookup pinned "$kill_map" key 0 0 0 0 2>/dev/null)
@@ -93,6 +102,13 @@ if systemctl is-active -q snitchd.service; then was_active=yes; fi
 # helper does; nothing of it is written by root.
 owners="$repo/scripts/owners-check.sh"
 odir=""
+# The tunnel step (desktop-split increment 5): its state directory is root's; tunnel-check.sh ends
+# what it started on every exit of its own, and its `stop` is the backstop in restore.
+tdir=""
+# The monitor run of the build under test, in seconds: what its steps need together when they
+# pass (api-check, the load, the trace, owners up to 30 s, tunnel about 40 s), with room to spare;
+# a step still running when the daemon ends fails on its API reads and says so.
+run_s=180
 # The client load (desktop-split 3.4): the same for both releases. Each client is python3 in an
 # inner shell that does not exec it (the ": " after it), so above python3 the trace holds at
 # least the inner shell, xargs and the sudo that started xargs. A UDP connect to a TEST-NET address
@@ -106,6 +122,7 @@ restore() {
   [ -n "${dpid:-}" ] && kill "$dpid" 2>/dev/null
   [ -n "$ppid_d" ] && kill "$ppid_d" 2>/dev/null
   [ -n "$odir" ] && [ -d "$odir" ] && sudo -u "$user" -H "$owners" stop -d "$odir"
+  [ -n "$tdir" ] && [ -d "$tdir" ] && "$tunnel" stop -d "$tdir"
   case "$kill_before" in
     *'"value":["0x01"'*|*'"value":[1,'*) bpftool map update pinned "$kill_map" key 0 0 0 0 value 1 0 0 0 ;;
     *) [ -e "$kill_map" ] && bpftool map update pinned "$kill_map" key 0 0 0 0 value 0 0 0 0 ;;
@@ -214,7 +231,7 @@ if odir=$(sudo -u "$user" mktemp -d /tmp/snitch-owners.XXXXXX) && [ -n "$odir" ]
 else
   echo "RESULT owners-check FAIL: setup failed (the monitor run goes on without the owners step)"; rc=1
 fi
-"$bin" -mode monitor -duration 120s -api "$sock" -status "$status_file" &
+"$bin" -mode monitor -duration "${run_s}s" -api "$sock" -status "$status_file" &
 dpid=$!
 i=0; while [ ! -S "$sock" ] && [ $i -lt 50 ]; do sleep 0.2; i=$((i+1)); done
 [ -S "$sock" ] || { echo "RESULT monitor-run FAIL: no API socket"; exit 1; }
@@ -239,6 +256,13 @@ else
 fi
 if [ "$owners_on" = yes ]; then
   if sudo -u "$user" -H "$owners" assert -d "$odir" -s "$sock"; then echo "RESULT owners-check PASS"; else echo "RESULT owners-check FAIL"; rc=1; fi
+fi
+# The tunnel step, monitor mode as everything here: run as root (it holds a tun device), the API
+# read as you; it ends its processes and its interface itself, the trap's `stop` is the backstop.
+if tdir=$(mktemp -d /tmp/snitch-tunnel.XXXXXX); then
+  if "$tunnel" run -d "$tdir" -s "$sock" -u "$user"; then echo "RESULT tunnel-check PASS"; else echo "RESULT tunnel-check FAIL"; rc=1; fi
+else
+  echo "RESULT tunnel-check FAIL: no state directory"; rc=1
 fi
 printf '%s\n' '{"type":"status","id":1}' | sudo -u "$user" python3 -c '
 import socket,sys

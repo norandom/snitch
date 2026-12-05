@@ -9,16 +9,25 @@
 # `unknown`, and that row's detail pane shows the trace with at least three levels. Read-only:
 # it searches and moves the selection, and sends no write request.
 #
-# usage: scripts/tui-check.sh [-api PATH] [--trial] [--trace ADDR] [-h]
+# --tunnel VIA,TRANSPORT,INNER (desktop-split 5.4, run by scripts/tunnel-check.sh as its T5 while
+# its synthetic tunnel is up): only the build, the daemon probe and one screen step. TRANSPORT and
+# INNER are ADDR:PORT of UDP rows; VIA is the interface the inner row must name, or - for none. The
+# API's transport row carries bytes and the class, the overview marks that row ([transport], or T
+# in the arrow slot) and the inner row ([via VIA] or [inner], or I), the detail pane of each names
+# its class, and the egress graph's third line reads `tunnel transport left out: ...` and, after
+# v, `tunnel transport included: ...`. Read-only as --trace.
+#
+# usage: scripts/tui-check.sh [-api PATH] [--trial] [--trace ADDR] [--tunnel VIA,TRANSPORT,INNER] [-h]
 set -eu
 
 usage() {
   cat <<'U'
-usage: scripts/tui-check.sh [-api PATH] [--trial] [--trace ADDR] [-h]
+usage: scripts/tui-check.sh [-api PATH] [--trial] [--trace ADDR] [--tunnel VIA,TRANSPORT,INNER] [-h]
   run as an ordinary user, never as root (exit 2)
   -api <path>  daemon Unix socket path (default /run/snitch/api.sock)
   --trial      also check T -> y -> deadline -> E -> monitor (requires explicit operator go)
   --trace <a>  only the trace screen step for the clients' destination a (root-checks.sh)
+  --tunnel <s> only the tunnel screen step (tunnel-check.sh): VIA,ADDR:PORT,ADDR:PORT
   -h           this text
 exit 0 every step passed (or skipped cleanly for fake/reader), 1 a step failed, 2 usage/refusal
 U
@@ -27,6 +36,7 @@ U
 api=/run/snitch/api.sock
 trial=0
 trace_addr=""
+tunnel_spec=""
 while [ $# -gt 0 ]; do
   case "$1" in
     -api|--api)
@@ -46,6 +56,11 @@ while [ $# -gt 0 ]; do
       trace_addr=$2
       shift
       ;;
+    --tunnel)
+      [ $# -ge 2 ] && [ -n "$2" ] || { printf '%s\n' "--tunnel needs VIA,TRANSPORT,INNER" >&2; exit 2; }
+      tunnel_spec=$2
+      shift
+      ;;
     -h|--help)
       usage
       exit 0
@@ -59,6 +74,10 @@ while [ $# -gt 0 ]; do
   shift
 done
 
+case "$tunnel_spec" in
+  ''|*,*:*,*:*) ;;
+  *) printf '%s\n' "--tunnel wants VIA,ADDR:PORT,ADDR:PORT (VIA - for none)" >&2; exit 2 ;;
+esac
 [ "$(id -u)" -ne 0 ] || { printf '%s\n' "run as an ordinary user, not root" >&2; exit 2; }
 for tool in go python3 curl; do
   command -v "$tool" >/dev/null 2>&1 || { printf '%s is needed\n' "$tool" >&2; exit 2; }
@@ -701,6 +720,94 @@ elif cmd == "pty-trace":
         sess.close()
         raise
 
+elif cmd == "pty-tunnel":
+    # desktop-split 5.4 (Req 7.2-7.4), tunnel-check.sh's T5 with its synthetic tunnel up: the
+    # rows the API classes are marked on the overview, each one's detail pane names its class, and
+    # v moves tunnel transport into the egress graph's totals (the heading's third line says so).
+    bin_path, via, tdest, idest = args
+    _, reply = api_exchange({"type": "snapshot", "id": 1, "window": "1h"})
+    entries = [e for e in reply.get("entries") or [] if isinstance(e, dict)]
+
+    def api_row(target, want):
+        addr, port = target.rsplit(":", 1)
+        found = [e for e in entries if e.get("addr") == addr and e.get("port") == int(port) and e.get("protocol") == "udp"]
+        marked = [e for e in found if e.get("tunnel") == want]
+        if not marked:
+            raise RuntimeError(f"no {want} row for {target} udp in the 1h snapshot; rows for it: {found}")
+        e = marked[0]
+        print(f"api: row {e.get('program')} {e.get('path') or '(no path)'} -> {target} udp: tunnel {want}"
+              f"{' via ' + e['tunnelVia'] if e.get('tunnelVia') else ''}, bytesSent {e.get('bytesSent')}")
+        return e
+
+    if not (api_row(tdest, "transport").get("bytesSent") or 0) > 0:
+        raise RuntimeError("the transport row has no bytes: the graph's transport line would stay blank")
+    targets = {tdest: (["[transport]"], "T", "tunnel transport")}
+    if via != "-":
+        if api_row(idest, "inner").get("tunnelVia") != via:
+            raise RuntimeError(f"the API's inner row does not name {via}")
+        targets[idest] = ([f"[via {via}]", "[inner]"], "I", f"inner via {via}")
+    query = os.path.commonprefix(sorted(t.rsplit(":", 1)[0] for t in targets)) or tdest
+    sess = PtySession(bin_path, sock_path, rows=50, cols=200)
+    try:
+        if sess.wait_for("snitch | last ", timeout=6.0) is None:
+            raise RuntimeError("overview header did not render")
+        if sess.wait_for("mode: monitor", timeout=4.0) is None:
+            raise RuntimeError("overview did not show mode: monitor")
+        sess.drain(1.0)
+        mark = len(sess.buf)
+        sess.send(b"/", pause=0.12)
+        if sess.wait_for("/_", timeout=3.0, since=mark) is None:
+            raise RuntimeError("search bar did not open on '/'")
+        mark = len(sess.buf)
+        sess.send(query.encode(), pause=0.12)
+        sess.send(b"\r", pause=0.15)
+        if sess.wait_for(f"search: {query}", timeout=4.0, since=mark) is None:
+            raise RuntimeError("search filter did not apply")
+        sess.send(b"\x1b[H", pause=0.10)  # home
+        seen, paths = {}, []
+        for _ in range(10):
+            sess.send(b"\r", pause=0.08)  # open the row if it has rows under it
+            frame = sess.repaint()
+            path = re.search(r"(?m)^\s*path\s{2,}(\S.*?)\s*$", frame)
+            paths.append(path.group(1) if path else "(no path line)")
+            for target in targets:
+                if path and path.group(1).endswith(f"\u203a {target} udp"):
+                    seen[target] = (frame, frame[path.start():])
+            if len(seen) == len(targets):
+                break
+            sess.send(b"\x1b[B", pause=0.10)  # down
+        for target, (marks, slot, pane_text) in targets.items():
+            if target not in seen:
+                raise RuntimeError(f"could not select the row of {target}; the detail pane named: {paths}")
+            frame, pane = seen[target]
+            lines = [l for l in frame.split("\n") if re.match(r"^\s*\[.\]\s", l) and f"{target} udp" in l]
+            lines = [re.sub(r"\s*\u2500{3,}.*$", "", l).strip() for l in lines]   # a separator drawn on the same terminal line
+            shown = [l for l in lines if any(m in l for m in marks) or re.search(rf"(^|\s){slot} {re.escape(target)} udp", l)]
+            print(f"screen: the row of {target}: {shown[0] if shown else lines}")
+            if not shown:
+                raise RuntimeError(f"the overview row of {target} carries none of {marks} and no {slot} in its arrow slot")
+            if pane_text not in pane:
+                raise RuntimeError(f"the detail pane of {target} does not say {pane_text!r}: {pane[:400]!r}")
+            print(f"screen: the detail pane of {target} says {pane_text!r}")
+        mark = len(sess.buf)
+        sess.send(b"e", pause=0.2)
+        if sess.wait_for("EGRESS", timeout=4.0, since=mark) is None:
+            raise RuntimeError("the egress graph did not open on 'e'")
+        sess.drain(0.8)
+        for key, want in ((None, "tunnel transport left out: "), (b"v", "tunnel transport included: ")):
+            if key:
+                sess.send(key, pause=0.3)
+            line = [l.strip() for l in sess.repaint().split("\n") if want in l]
+            if not line:
+                raise RuntimeError(f"the egress graph's heading has no line {want.strip()!r}" + (" after v" if key else ""))
+            print(f"screen: the egress graph{' after v' if key else ''}: {line[0]}")
+        rc = sess.close()
+        if rc != 0:
+            raise RuntimeError(f"snitch exited {rc} on 'q'")
+    except Exception:
+        sess.close()
+        raise
+
 elif cmd == "role-guess":
     op_file, user_name = args[0], args[1]
     try:
@@ -808,6 +915,14 @@ step_pty_trace() {
   return "$trace_rc"
 }
 
+step_pty_tunnel() {
+  tunnel_rc=0
+  # shellcheck disable=SC2086  # the three parts of the spec, split on purpose
+  tunnel_out=$(IFS=,; pyrun pty-tunnel "$BIN" $tunnel_spec 2>&1) || tunnel_rc=$?
+  printf '%s\n' "$tunnel_out" | sed 's/^/        /'
+  return "$tunnel_rc"
+}
+
 step_pty_trial() {
   trial_started=1
   pyrun pty-trial "$BIN" || return 1
@@ -850,6 +965,16 @@ if [ -n "$trace_addr" ]; then
     skip "trace screen for $trace_addr" "fakedaemon/non-root socket has no kernel trace; requires real snitchd"
   else
     step "trace: the row of $trace_addr (short-lived clients, exited) has a trace of 3+ levels in the API and in its detail pane; no row titled unknown" step_pty_trace
+  fi
+  printf '== summary: %d passed, %d skipped, %d failed\n' "$passed" "$skipped" "$failed"
+  [ "$failed" -eq 0 ]
+  exit
+fi
+if [ -n "$tunnel_spec" ]; then
+  if [ "$is_fake" -eq 1 ]; then
+    skip "tunnel screen for $tunnel_spec" "fakedaemon/non-root socket has no tunnel classes; requires real snitchd"
+  else
+    step "tunnel: the transport and inner rows marked on the overview and named in their panes; v moves transport into the egress graph" step_pty_tunnel
   fi
   printf '== summary: %d passed, %d skipped, %d failed\n' "$passed" "$skipped" "$failed"
   [ "$failed" -eq 0 ]
