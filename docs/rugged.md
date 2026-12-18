@@ -1,5 +1,7 @@
 # rugged: the pre-release suite, and why half of it cannot run in CI
 
+See the [operator test gate](test-gate.md) for commands, evidence and recovery.
+
 Situation: before a `v*` tag, the repo wants one command that proves the tree is releasable.
 Complication: the proof has two halves, and only one of them fits in a hosted runner.
 Question: what do you run, where, and what does each half actually prove?

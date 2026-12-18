@@ -110,7 +110,10 @@ cd "$repo" || exit 2
 bin=$(sudo -u "$user" mktemp /tmp/snitchd-ch.XXXXXX)
 # go's work directories for the root runs of go test (the DNS and tunnel root tests): in one of
 # this run's, removed on every way out (a go killed by a signal leaves its own behind)
-gotmp=$(mktemp -d /tmp/root-checks-go.XXXXXX) && export GOTMPDIR="$gotmp"
+gotmp=$(mktemp -d /tmp/root-checks-go.XXXXXX) || exit 2
+export GOTMPDIR="$gotmp"
+# Keep both test daemons away from the service temporary rules and local edits.
+mkdir "$gotmp/previous" "$gotmp/current" || exit 2
 # The socket's own directory: snitchd sets it to 0755 (and refuses a shared one like /tmp).
 sockdir=/run/snitch-check
 sock=$sockdir/api.sock
@@ -334,7 +337,7 @@ fi
 if [ -n "$prevbin" ] && [ -n "$clientdir" ]; then
   echo "== 3a previous release $("$prevbin" -version 2>/dev/null || echo "$prevbin"): bounded monitor run under the client load"
   hold_signals
-  "$prevbin" -mode monitor -duration 40s -api "$psock" -status "$pstatus" &
+  "$prevbin" -state-dir "$gotmp/previous" -overlay "$gotmp/previous/local.toml" -mode monitor -duration 40s -api "$psock" -status "$pstatus" &
   ppid_d=$!
   release_signals
   i=0; while [ ! -S "$psock" ] && [ $i -lt 50 ]; do sleep 0.2; i=$((i+1)); done
@@ -356,7 +359,7 @@ else
   echo "RESULT owners-check FAIL: setup failed (the monitor run goes on without the owners step)"; rc=1
 fi
 hold_signals
-"$bin" -mode monitor -duration "${run_s}s" -api "$sock" -status "$status_file" &
+"$bin" -state-dir "$gotmp/current" -overlay "$gotmp/current/local.toml" -mode monitor -duration "${run_s}s" -api "$sock" -status "$status_file" &
 dpid=$!
 release_signals
 i=0; while [ ! -S "$sock" ] && [ $i -lt 50 ]; do sleep 0.2; i=$((i+1)); done
