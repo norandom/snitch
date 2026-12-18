@@ -423,17 +423,20 @@ type SeriesPoint struct {
 - A program with id 0 keeps `program: "unknown"` on the wire for old clients and always
   carries `path`; `unidentified` is the clients' label for `path == ""` (an event with only
   `comm`, or the entry of never-bound bytes, marked `origin: "unresolved"`) (5.2, 5.3).
-- Older daemons reject unknown request fields: the popup offers `O`/`X` only when the status
-  version is at least the release that adds `ttl`.
+- A v1.3.0 daemon ignores unknown fields and would make a temporary answer
+  permanent. Offer temporary keys only after a status version of at least
+  v1.4.0 on the same connection. Closing that connection ends the question.
+  Allow keys additionally require the write gate.
 
 ### Clients
 
 #### internal/popup (pure)
 ```go
 type Model struct { /* question, role, gate deadline, notice, writeGate, sizes */ }
-func New(q ask.Question, e api.Entry, role client.Role, st api.Status, now time.Time) Model
-func (m Model) Update(msg Msg) (Model, []Effect) // Effect: Send{rule.add}, Quit{code}
-func (m Model) Render() Screen
+func New(q ask.Question, e api.Entry, role api.Role, st api.Status, now time.Time, temporary time.Duration) Model
+func (m *Model) Key(key string, now time.Time) (api.Request, bool)
+func (m Model) Done() (int, bool)
+func (m Model) Render() string
 func Oldest(entries []api.Entry, r table.Rules, scope ask.Scope) (ask.Question, api.Entry, bool)
 ```
 - Keys: `x` block, `X` block temporarily, `esc` later; `o`, `O` only when
@@ -445,11 +448,11 @@ func Oldest(entries []api.Entry, r table.Rules, scope ask.Scope) (ask.Question, 
 
 #### cmd/snitch watch
 - A `jobs.Run` of the client job and the loop: `ask.From` → `Queue.Offer`; `Next` →
-  `spawn.Terminal(conf.Terminal, "snitch", "ask", "-key", key)`; on child exit `Settle`
-  (0 answered, 3 unanswered with `conf.Snooze`, other failed). On a state line, questions
+  `spawn.Terminal(ctx, conf.Terminal, "snitch", "ask", "-key", key)`; on child exit `Settle`
+  (0 answered, 3 unanswered with `conf.Snooze`, other exits retain the open question for delayed retry). On a state line, questions
   whose key `table.Cover` now finds are settled as answered (3.6). One instance per user
   (advisory lock under the user's config directory); a second start exits 1.
-- `internal/spawn`: `Terminal(cmdline []string, argv ...string) (*exec.Cmd, error)`; the
+- `internal/spawn`: `Terminal(ctx context.Context, cmdline []string, argv ...string) (<-chan int, error)`; the
   configured `terminal = ["foot", "--app-id=snitch-ask", "-e"]` is an argument vector, never
   a shell string. `snitch watch -terminal ARGS...` overrides the configuration; the
   Hyprland snippets start the watcher that way, so a fresh install needs no configuration file.
@@ -544,7 +547,7 @@ mode.
 - Optional BPF object fails to load (iterator, ingress): logged once, counted as unavailable.
 - Trace read faults: walk ends, event delivered with what it has (6.6).
 - GeoIP file missing, wrong owner, corrupt: `Geo.Available=false` with the reason (8.3).
-- `rule.add` with `ttl` on an older daemon or refused: popup shows the text (4.9).
+- The popup hides temporary actions on older daemons and displays refusals (4.9).
 - Terminal cannot start: question stays queued, one log line (4.10).
 - Temporary state file corrupt: moved aside, daemon continues without those rules.
 

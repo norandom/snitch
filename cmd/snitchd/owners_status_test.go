@@ -156,9 +156,9 @@ func TestStatusWriterCarriesTheOwnersFact(t *testing.T) {
 // sweep's, registered through this spec's list. The loader is a stub: no test loads a kernel
 // object. Each daemon's listener is closed by ending its server job.
 func TestOwnerJobsAreWiredWhereTheSweepRuns(t *testing.T) {
-	loads := 0
+	loads, previousLoader := 0, loadOwners
 	loadOwners = func() (ownersIterator, error) { loads++; return ownersIterator{}, errors.New("stub") }
-	defer func() { loadOwners = loadOwnersIterator }()
+	defer func() { loadOwners = previousLoader }()
 	bounded := func(api string, counting bool, logs *[]string) *daemon {
 		return &daemon{cfg: config{api: api, duration: time.Second, source: sourceFlag},
 			log: func(m string) { *logs = append(*logs, m) }, counting: counting}

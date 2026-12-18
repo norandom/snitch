@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"os"
 	"runtime/debug"
-	"sync"
 	"sync/atomic"
 	"syscall"
 	"time"
@@ -56,7 +55,7 @@ type daemon struct {
 	onMode   func(trial.Mode, string)
 	counting bool
 	api      apiState
-	editMu   sync.Mutex // one overlay edit over the API at a time: load, change, validate, write
+	temp     temporaryState
 	hook     hookCache
 
 	undecodable atomic.Uint64 // event records of the wrong size: skipped and counted, the first logged
@@ -67,7 +66,8 @@ type daemon struct {
 // heartbeat), the objects, the first heartbeat, the maps, and only then the hooks.
 func startup(cfg config) (*daemon, error) {
 	d := &daemon{cfg: cfg, log: func(m string) { fmt.Fprintln(os.Stderr, "snitchd:", m) }}
-	snap, err := loadRules(cfg.rules, cfg.overlay, d.log)
+	d.restoreTemporary(time.Now(), 0)
+	snap, err := d.loadEffective(cfg.rules, cfg.overlay, d.log)
 	if err != nil {
 		return nil, fmt.Errorf("rules: %w", err)
 	}
@@ -221,7 +221,7 @@ func (d *daemon) serve() int { return runJobs(d.log, d.jobList()...) }
 // the mode follower with its status writer.
 func (d *daemon) jobList() []jobs.Job {
 	r := &reloader{path: d.cfg.rules, overlay: d.cfg.overlay, paths: []string{d.cfg.rules, d.cfg.overlay},
-		st: &d.st, programs: mapOps(d.objs.Programs), rules: mapOps(d.objs.Rules), load: loadRules, log: d.log, after: d.dns.recompile, onFull: d.dns.evictorFor, compiled: d.dns.compiledCount}
+		st: &d.st, programs: mapOps(d.objs.Programs), rules: mapOps(d.objs.Rules), load: d.loadEffective, log: d.log, after: d.dns.recompile, onFull: d.dns.evictorFor, compiled: d.dns.compiledCount}
 	js := []jobs.Job{
 		jobs.Every(heartbeatPeriod, func(context.Context) error { return d.beat() }),
 		jobs.After(d.cfg.duration),
@@ -234,7 +234,7 @@ func (d *daemon) jobList() []jobs.Job {
 	}
 	js = append(js, d.apiJobs(r)...)
 	js = append(js, d.dnsJobs(r)...)
-	js = append(js, d.splitJobs()...)
+	js = append(js, d.splitJobs(r)...)
 	return append(js, d.modeJobs()...)
 }
 

@@ -270,3 +270,19 @@ func TestDetailExtrasOverlaysAndImmutability(t *testing.T) {
 	m, _ = pressKey(m, "T", t0.Add(3*time.Second))
 	assertContainsAll(t, flattenScreen(Render(m, t0.Add(3*time.Second))), "Start enforce trial")
 }
+
+func TestTemporaryDetail(t *testing.T) {
+	now := feedTime()
+	rules := []api.RuleView{
+		{Id: 1, Program: "curl", To: "9.9.9.9/32", Verdict: "deny", Source: "temporary", Note: strings.Repeat("x", 130)},
+	}
+	m := overviewModel(t, now, Options{Conf: conf.Default(), Loc: time.UTC}, api.Status{Running: true, Mode: "monitor"}, rules, nil, baseOverviewEntries(now))
+	row, ok := m.currentRow()
+	if !ok {
+		t.Fatal("missing row")
+	}
+	text := string(detailRulesLines(m, row)[0][0].Text)
+	if !strings.HasPrefix(text, " rule      temporary deny 9.9.9.9/32") || strings.Contains(text, "(temporary)") {
+		t.Fatal(text)
+	}
+}

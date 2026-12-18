@@ -3,9 +3,10 @@
 // artifact-producing phase gives is the artifact, so `deb` returns the
 // directory holding each package's `<name>_<version>_<arch>.deb` beside its
 // bare-filename sha256 sidecar (the caller's --output), never a verdict:
-// `snitch_<version>_amd64.deb`, the headless base, and
-// `snitch-kde_<version>_all.deb`, the Plasma tray's two desktop entries.
-// `dagger check` keeps exactly the eight checks of the lint contract, which
+// `snitch_<version>_amd64.deb`, the headless base,
+// `snitch-kde_<version>_all.deb`, the Plasma tray's two desktop entries, and
+// `snitch-hyprland_<version>_all.deb`, the compositor and bar snippets.
+// `dagger check` keeps exactly the seven checks of the lint contract, which
 // is why this is a plain function and not a +check. The binary source is
 // DistroProof's own return - the forky dist the proof just verified
 // checksum-for-checksum - so the base package can only ever pack the
@@ -51,11 +52,12 @@ type debPackage struct {
 // per row, in this order, answered in one directory. A new package is one
 // more row - its payload and its notes as two constants, and its control file
 // and whatever members it has under packaging/ - and nothing else in this
-// file moves; snitch-hyprland joins in increment 4. The base comes first:
+// file moves. The base comes first:
 // every front end depends on it at this very version.
 var debPackages = []debPackage{
 	{name: "snitch", arch: "amd64", payload: debPayloadSnitch, notes: debNotesSnitch},
 	{name: "snitch-kde", arch: "all", payload: debPayloadSnitchKde, notes: debNotesSnitchKde},
+	{name: "snitch-hyprland", arch: "all", payload: debPayloadSnitchHyprland, notes: debNotesSnitchHyprland},
 }
 
 // file names the package's deb the way dpkg and apt read a version and an
@@ -159,6 +161,22 @@ install -m 0644 /src/packaging/kde/lintian-overrides /pkg/usr/share/lintian/over
 install -m 0644 /src/packaging/kde/control /pkg/DEBIAN/control
 `
 
+// Shared examples only. Users opt in by including a snippet.
+const debPayloadSnitchHyprland = `
+install -d -m 0755 \
+ /pkg/DEBIAN \
+ /pkg/usr/share/snitch/hyprland \
+ /pkg/usr/share/lintian/overrides
+install -m 0644 /src/packaging/hyprland/snitch.conf /pkg/usr/share/snitch/hyprland/snitch.conf
+install -m 0644 /src/packaging/hyprland/snitch.lua /pkg/usr/share/snitch/hyprland/snitch.lua
+install -m 0644 /src/packaging/hyprland/waybar-snitch.jsonc /pkg/usr/share/snitch/hyprland/waybar-snitch.jsonc
+install -m 0644 /src/packaging/hyprland/lintian-overrides /pkg/usr/share/lintian/overrides/snitch-hyprland
+install -m 0644 /src/packaging/hyprland/control /pkg/DEBIAN/control
+`
+
+const debNotesSnitchHyprland = `  * Hyprland configuration snippets for terminal questions and a
+    Waybar example for the firewall state.`
+
 // debNotesSnitch is the base package's changelog entry: what it ships.
 const debNotesSnitch = `  * Built from the release tag by the ci-debs pipeline; the binaries
     are the distro-proofed pair, byte-identical from the Ubuntu 26.04
@@ -214,7 +232,8 @@ chmod 0644 "/pkg/usr/share/doc/$DEB_PACKAGE/changelog.Debian.gz"
 # carries the same placeholder in both fields; only that word is replaced,
 # so the relation itself stays the committed file's. dpkg-deb expands no
 # variable (research), which is why the recipe does.
-KIB=$(find /pkg/usr /pkg/etc -type f -printf '%s\n' | awk '{s+=$1} END {printf "%d", (s+1023)/1024}')
+cd /pkg
+KIB=$(find . -path ./DEBIAN -prune -o -type f -printf '%s\n' | awk '{s+=$1} END {printf "%d", (s+1023)/1024}')
 sed -i \
 	-e "s|^Version:.*|Version: $DEB_VERSION|" \
 	-e "s|^Installed-Size:.*|Installed-Size: $KIB|" \
@@ -225,10 +244,9 @@ chmod 0644 /pkg/DEBIAN/control
 # DEBIAN/md5sums: every payload file, the conffiles included per modern dpkg
 # convention, one canonical order (LC_ALL=C sort over null-separated
 # names), paths relative to the package root with no ./ prefix - the form
-# dpkg's own verification reads. Enumerating etc and usr excludes the
-# DEBIAN/ members, as the table's "shipped files" scope requires.
-cd /pkg
-find etc usr -type f -print0 | LC_ALL=C sort -z | xargs -0 md5sum > DEBIAN/md5sums
+# dpkg's own verification reads. Pruning DEBIAN excludes control members
+# without assuming every package ships an etc directory.
+find . -path ./DEBIAN -prune -o -type f -printf '%P\0' | LC_ALL=C sort -z | xargs -0 md5sum > DEBIAN/md5sums
 chmod 0644 DEBIAN/md5sums
 
 # Every mtime set exactly to the epoch, after assembly: SOURCE_DATE_EPOCH
@@ -288,6 +306,7 @@ const debSidecarScript = `cd /out && sha256sum "$DEBFILE" > "$DEBFILE.sha256"`
 // `snitch_<version>_amd64.deb`, the distro-proofed forky binaries packaged
 // together with the repository's units and verified sample, and
 // `snitch-kde_<version>_all.deb`, the tray's autostart and launcher entries,
+// and `snitch-hyprland_<version>_all.deb`, the compositor and bar snippets,
 // in the pinned debian:forky builder, deterministically. The flow is
 // guards-first like every build function here: DistroProof runs inside and
 // refuses (clean tree, tag on HEAD) before any packaging work - every

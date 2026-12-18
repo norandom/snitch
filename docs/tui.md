@@ -5,7 +5,7 @@
 ## Verbs and Flags
 
 ```
-usage: snitch [egress | status | default | tray | api] | snitch -version
+usage: snitch [egress | status | default | tray | api | ask | watch] | snitch -version
 ```
 
 | Invocation | Behaviour |
@@ -16,6 +16,8 @@ usage: snitch [egress | status | default | tray | api] | snitch -version
 | `snitch default deny\|allow [--keep] [-api PATH]` | Starts an enforce trial (`deny`, duration from `trial` in `config.toml`), keeps enforce across deadlines and reboots (`deny --keep`), or returns to monitor mode and clears any trial/kept state (`allow`). Uses a 5 s per-RPC timeout; if the daemon asks a `[y/N]` question, requires a terminal, flushes typeahead, waits 0.6 s, and continues only on `y`. |
 | `snitch tray [-api PATH] [-ask all\|enforce] [-operator-file PATH]` | Starts the StatusNotifierItem desktop tray client (defaults: `-ask all`, `-operator-file /etc/snitch/operator`). |
 | `snitch api [-api PATH] [-follow] [LINE...]` | Sends each `LINE` to the daemon verbatim and in order (one JSON request per line; with no `LINE`, the non-blank lines of `stdin`, one request each) and prints every line the daemon sends, verbatim, one per line, as it arrives. Exits `0` once every request has its `reply` or `error` (an `error` is printed like any other line: the daemon, not this verb, decides); with `-follow` stays connected after that and keeps printing pushed lines until `SIGINT`/`SIGTERM` (exit `0`). Exits `1` when the daemon is unreachable, does not answer within 5 s, or closes the connection first, when the verb is interrupted before every request has its answer, or when the socket is not owned by `uid 0` (refused before anything is written). The daemon authorises every line as the calling user. |
+| `snitch ask [-api PATH] [-key KEY]` | Shows the oldest uncovered question from the last 15 minutes, or the one selected by the watcher. With nothing pending it prints a notice and waits for a key in an interactive terminal. |
+| `snitch watch [-api PATH] [-terminal COMMAND [ARG...]]` | Watches live events and opens one question at a time. Only one watcher can run per user. |
 | `snitch -version` / `snitch --version` | Prints the build version (`dev` for an unlinked build) and exits `0`. |
 
 Common flags:
@@ -133,7 +135,23 @@ When the daemon later reports `active` (for example after a reboot and daemon re
 | `resort` | `[10, 20]` | Activity re-sort intervals in whole positive seconds, cycled by `s`. |
 | `trial` | `"10m"` | Duration for `T` and `snitch default deny`; bounded to `1m`..`1h`. |
 
-The keys of the terminal question (`terminal`, a list of strings; `temporary` and `snooze`, durations from `1m` to `24h`; `charset`, `auto` or `ascii`) are read, for verbs this release does not have yet. A value of the wrong shape for one of them, such as the retired Python client's `terminal = "foot ..."` string or `snooze = "1d"`, does not stop `snitch`, `snitch egress` or `snitch default`: the key keeps its default. `session` and unknown keys are ignored without error.
+## Terminal questions
+
+`watch` starts `ask` with an argument list. Set `terminal = ["foot", "--app-id=snitch-ask", "-e"]`
+or supply the command after `-terminal`. There is no default terminal. A missing or
+unusable terminal leaves manual `snitch ask` available. The [Hyprland guide](hyprland.md)
+covers the bindings, watcher and Waybar.
+
+After 600 ms, the operator can press `x` to block, `X` to block temporarily on
+daemon 1.4.0 or later, or Escape to defer. Readers see the facts and can dismiss
+the question. The daemon currently leaves the allow keys disabled.
+`temporary` defaults to `15m` and `snooze` to `10m`. Both accept whole seconds
+from `1m` through `24h`. The watcher uses `snooze` after dismissal. A manual
+invocation selects from the daemon snapshot independently of that timer.
+`charset` accepts `auto` or `ascii`. A malformed duration or character set
+affects only the verb that uses it. A command-line terminal takes precedence
+over a malformed configured terminal. `session` and unknown keys are ignored.
+
 
 ## Exit Codes
 
@@ -142,6 +160,7 @@ The keys of the terminal question (`terminal`, a list of strings; `temporary` an
 | `0` | Clean quit (`q` / `ctrl+c`), `SIGINT`/`SIGTERM`, `-version`, `status` (always exits `0`), or successful `default`. |
 | `1` | `stdin` or `stdout` is not a terminal (`snitch` / `snitch egress`); `prctl(PR_SET_DUMPABLE, 0)` hardening failed; daemon refusal/error, declined prompt, or non-terminal confirmation in `default`; session-bus failure in `tray`. |
 | `2` | Usage error (unknown verb or flag, missing flag value, extra arguments to `-version`) or invalid configuration (`--since` / `periods` / `since` naming an unserved window, `trial` outside `1m..1h`, empty `periods` or `resort`, unparseable `config.toml`). |
+| `ask` | Exit `0` for answered or nothing pending, `3` for later, `1` for an unavailable daemon or terminal, and `2` for bad arguments or configuration. |
 | `70` | Internal contract violation. The terminal is restored before the stack trace is printed to `stderr`; kernel decisions are unaffected. |
 | `api` | In one line: `0` once every request has its `reply` or `error` (an `error` is the daemon's answer, printed like any other line), or, with `-follow`, when `SIGINT`/`SIGTERM` ends the stream; `1` when the daemon is unreachable, does not answer within 5 s, or closes the connection first (in the request phase or during a follow), when the socket is not owned by `uid 0` (refused before anything is written), or when a signal interrupts before every request has its answer; `2` for a usage error (unknown flag, a line containing a newline, no request line at all, a `stdin` line over the limit). |
 

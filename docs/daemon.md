@@ -30,6 +30,21 @@ Programs are paths or globs, resolved to the executable's identity; rules are pr
 reloaded within 5 s of a change, executables are checked every 10 s, `SIGHUP` reloads at once;
 a broken file keeps the previous rules.
 
+### Temporary answers
+
+The daemon stores timed answers in `temporary.json` in the state directory
+(default `/var/lib/snitch`), separate from the permanent overlay. The file is
+root-owned, mode 0600. A restart preserves the absolute UTC deadlines.
+The daemon discards expired entries before startup and checks deadlines
+every two seconds while running. Wall clock corrections can affect expiry.
+An unreadable or corrupt store is set aside when possible and logged.
+If the temporary layer conflicts with a new rule file, permanent rules
+still load. See [the API reference](../examples/api.md) for replacement,
+overlap and removal behaviour.
+
+When running a separate test daemon, give it its own `-state-dir` and
+`-overlay` so it cannot change the service's saved answers.
+
 ## Program identity
 
 A program is matched by its executable's identity: the device number of the filesystem's

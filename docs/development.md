@@ -8,7 +8,7 @@ Go only; the BPF objects are committed under `internal/bpf/`, so `go build` need
 
 ```sh
 go build -o /tmp/snitchd ./cmd/snitchd      # the daemon
-go build -o /tmp/snitch ./cmd/snitch        # the user binary (TUI, status, default, api, tray)
+go build -o /tmp/snitch ./cmd/snitch        # the user binary (TUI, status, default, api, tray, ask, watch)
 /tmp/snitch -version                        # `dev` for a plain go build
 ```
 
@@ -69,7 +69,7 @@ and keep [`scripts/fail-open.sh`](../scripts/fail-open.sh) at hand.
 
 Before tagging, run the two-door suite ([rugged.md](rugged.md)):
 `dagger call rugged --fuzz-duration 30s` (every lint check incl. the bindings check, then a
-fuzz run of every target), then `sudo scripts/root-checks.sh --at <commit>` on a host with
+fuzz run of every target), then `sudo scripts/root-checks.sh --previous /usr/local/sbin/snitchd` on a host with
 the `bpf` LSM, which loads the kernel programs and runs the hostile-input corpus, the tunnel
 root test and a bounded monitor run with the api, owners and tunnel checks (the owners check:
 the socket-owner iterator's first load and the two origin rows; the tunnel check: a synthetic
@@ -83,11 +83,11 @@ same jobs as on every push) and then the release lanes (`.github/workflows/relea
 static amd64 builds (position-independent, `-buildmode=pie`) with the tag linked in, plus the
 package lane (`dagger call deb-release`), which builds every package of the table in
 `.dagger/deb.go`, smokes it on both distributions and runs lintian once per package file. A
-failing check publishes nothing. Eight assets are published in one step, from one list:
+failing check publishes nothing. The workflow publishes ten assets together.
 `snitchd`, `snitchd.sha256` (the form `sha256sum -c` reads), the user binary
 `snitch-linux-amd64` and its `snitch-linux-amd64.sha256`, the base package
-`snitch_<version>_amd64.deb` with its `.sha256`, and the KDE package
-`snitch-kde_<version>_all.deb` with its `.sha256`.
+`snitch_<version>_amd64.deb` with its `.sha256`, and the KDE and Hyprland packages
+`snitch-kde_<version>_all.deb` and `snitch-hyprland_<version>_all.deb`, each with its checksum.
 `snitchd -version` prints the tag (`dev` for a plain `go build`), and `snitchd status` shows
 it. The [hyperland-forky-worker-vm](https://github.com/norandom/hyperland-forky-worker-vm)
 repo pins the version and the sha256 of the `snitchd` asset (see

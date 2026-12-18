@@ -23,9 +23,10 @@ import (
 // (Req 5.4: an API write must never refuse the next start); the reloader reports it in the
 // facts until a good full reload replaces the snapshot. A reload never publishes one with it.
 type snapshot struct {
-	res      *rules.Resolved
-	ent      rules.Entries
-	rulesErr error
+	permanent *snapshot // without temporary rules, for expiry even if a permanent file breaks
+	res       *rules.Resolved
+	ent       rules.Entries
+	rulesErr  error
 }
 
 // state hands the current snapshot to the event pump without locks. onPublish, set once

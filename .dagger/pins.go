@@ -242,11 +242,11 @@ const (
 //   - The builder container is debian:forky (dpkg-deb 1.23.11), the one pinned
 //     reproducibility property of R7.2: binaries are built in both distros,
 //     but each deb is assembled exactly once, in forky.
-//   - Release assets: the eight assets `snitchd`, `snitchd.sha256`,
+//   - Release assets: the ten assets `snitchd`, `snitchd.sha256`,
 //     `snitch-linux-amd64`, `snitch-linux-amd64.sha256` (consuming repos
-//     match these), plus the two packages of the package table
-//     (.dagger/deb.go) with their sidecars, `snitch_<version>_amd64.deb` and
-//     `snitch-kde_<version>_all.deb` (sidecar produced as
+//     match these), plus the three packages of the package table
+//     (.dagger/deb.go) with their sidecars, `snitch_<version>_amd64.deb`,
+//     `snitch-kde_<version>_all.deb` and `snitch-hyprland_<version>_all.deb` (sidecars produced as
 //     `sha256sum <name> > <name>.sha256` in the containing directory —
-//     the form `sha256sum -c` reads). release.yml derives the eight from its
+//     the form `sha256sum -c` reads). release.yml derives the ten from its
 //     one `published=(...)` list, so a new package is one more entry.

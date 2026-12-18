@@ -10,10 +10,10 @@ package checksums and logs together so someone else can tell what was tested.
 | Kernel and daemon | Linux dev VM with the BPF LSM active | Full root log, restoration and status |
 | Desktop integration | Plasma and each supported Hyprland configuration for a desktop release | One checklist log per session, matching package versions |
 
-**For the local v1.4.0 work**, use the working-tree option below on the machine
-with the changes. Pulling these scripts alone does not install or fetch the
-candidate implementation. The desktop script checks installed packages.
-The kernel script builds from source.
+Test the candidate directly on `main`. Releases use tags. Start with a clean
+checkout and run `git pull --ff-only origin main` on `main` to pick up the
+candidate. The kernel script builds the checkout. The desktop script checks
+installed packages.
 
 ## 1. Identify the candidate and run the automated checks
 
@@ -51,42 +51,39 @@ state and overlay paths. Use a test host where that interruption is acceptable.
 Avoid an active trial or a concurrent deployment. Keep console access available.
 This gate does not run `enforce-test.sh` or change the kill switch.
 
-Check prerequisites and save the initial state. The previous release tag
-must be available locally for the event-loss comparison. Fetch missing tags
-with `git fetch origin --tags`. Go must also be available under sudo.
+Check prerequisites and save the initial state. Go must be available under
+sudo. For the event-loss comparison use the trusted executable from the
+previous release. On the v1.4.0 test host this is the installed v1.3.0 daemon.
+Run this stage before installing the candidate packages.
 
 ```bash
 command -v go python3 curl ip timeout bpftool
 sudo go version
 stat -c %a /tmp
 grep -w bpf /sys/kernel/security/lsm
-git describe --tags --abbrev=0 HEAD^
+previous=/usr/local/sbin/snitchd
+"$previous" -version | tee "$logs/previous.log"
 { systemctl is-active snitchd.service; snitch status; } | tee "$logs/before.log"
 ```
 
-Stop if a tool is missing, `/tmp` is not mode `1777`, or the active LSM list
-does not include `bpf`. The host needs BTF and TUN support. For real Tailscale
-coverage, use a signed-in test host where tailscaled owns `tailscale0`.
+Stop if a tool is missing, the previous version is wrong, `/tmp` is not mode
+`1777`, or the active LSM list does not include `bpf`. The host needs BTF and
+TUN support. For real Tailscale coverage, use a signed-in test host where
+tailscaled owns `tailscale0`.
 
-Choose **one** command to set the source. For a committed release candidate,
-pin the exact revision recorded above.
-
-```bash
-source_args=(--at "$rev")
-```
-
-For local changes including untracked files, use this instead. Do not edit
-the checkout while the script runs.
-
-```bash
-source_args=()
-```
+Use an absolute executable path with `--previous`. Omitting it, passing a
+revision or using `--at` creates a temporary Git worktree. Leave the checkout
+unchanged throughout the run.
 
 Run the gate and capture both exit codes immediately. Allow several minutes.
 If disconnected, reconnect with `tmux attach -t snitch-gate`.
 
 ```bash
-sudo scripts/root-checks.sh "${source_args[@]}" 2>&1 | tee "$logs/root.log"
+(
+  test -x "$previous" && test "$(git rev-parse HEAD)" = "$rev" &&
+    test -z "$(git status --porcelain)" || exit 2
+  sudo scripts/root-checks.sh --previous "$previous"
+) 2>&1 | tee "$logs/root.log"
 result=("${PIPESTATUS[@]}")
 printf 'root-checks=%s tee=%s\n' "${result[@]}" | tee "$logs/exit.log"
 grep -E '^(RESULT |== (tree|done|restore|3 SKIPPED)|!!!!)' "$logs/root.log"

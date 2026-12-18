@@ -11,12 +11,12 @@ name: release
 # static pair (`release-build`, byte-parity with the steps above) and the deb lane
 # (`deb-release`, the proof + assembly + smoke composite) - and the publish job needs both
 # artifact sets before it touches a release. Since the desktop-split spec (Req 11.1) the deb
-# lane answers every package of the module's package table - today `snitch` and
-# `snitch-kde`; `snitch-hyprland` joins in increment 4 - and the publish job lists each
+# lane answers every package of the module's package table - today `snitch`,
+# `snitch-kde` and `snitch-hyprland` - and the publish job lists each
 # artifact once, its sha256 sidecar derived beside it: a new package is one more entry.
-# Eight assets publish atomically (`snitchd`, `snitchd.sha256`, `snitch-linux-amd64`,
-# `snitch-linux-amd64.sha256`, and the two packages + their sha256s), and the one
-# existence loop checks all eight before any gh call, so the publication is all-or-nothing,
+# Ten assets publish atomically (`snitchd`, `snitchd.sha256`, `snitch-linux-amd64`,
+# `snitch-linux-amd64.sha256`, and the three packages + their sha256s), and the one
+# existence loop checks all ten before any gh call, so the publication is all-or-nothing,
 # never half-way (ci-debs Req 6.3).
 
 on:
@@ -88,13 +88,13 @@ jobs:
           # What a release publishes, once (desktop-split Req 11.1): each artifact of the
           # two lanes by its path, at the tag's version. The loops below derive the rest -
           # the sha256 sidecar beside each entry, and the check that refuses a release
-          # while one is missing - so a new package is one more entry (snitch-hyprland,
-          # increment 4).
+          # while one is missing - so a new package is one more entry.
           published=(
             "dist/snitchd"
             "dist/snitch-linux-amd64"
             "dist-deb/snitch_${version}_amd64.deb"
             "dist-deb/snitch-kde_${version}_all.deb"
+            "dist-deb/snitch-hyprland_${version}_all.deb"
           )
           assets=()
           for f in "${published[@]}"; do assets+=("$f" "$f.sha256"); done

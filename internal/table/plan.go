@@ -262,6 +262,9 @@ func refusalFor(cov Covering) clean.Safe {
 }
 
 func withSource(msg clean.Safe, cov Covering) clean.Safe {
+	if cov.Temporary {
+		return clean.Join(msg, clean.Const(" (temporary)"))
+	}
 	if !cov.Overlay && cov.Rule.Source != "" {
 		return clean.Join(msg, clean.Const(" in "), clean.Text(cov.Rule.Source))
 	}

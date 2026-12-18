@@ -60,7 +60,7 @@ fi
 work=$(mktemp -d /tmp/snitch-enforce.XXXXXX)
 log=$work/daemon.log
 rules=$work/rules.toml
-state=$work/state     # phase 3: the daemon's -state-dir (trial and enforce files), never /var/lib/snitch
+state=$work/state     # all phases: the daemon's -state-dir (trial, enforce and temporary files), never /var/lib/snitch
 status=$work/status   # phase 3: the daemon's -status file, never /run/snitch/status
 ceiling=$((duration + 240))   # phase 3: the daemon's -duration; the flow needs about 4 minutes
 pid=""
@@ -165,13 +165,13 @@ R
 launch() { # launch <seconds> <flags...>: the daemon on the rules file, bounded; pid in $pid
   local secs=$1; shift
   : > "$log"
-  "$bin" -rules "$rules" "$@" -duration "${secs}s" > "$log" 2>&1 &
+  "$bin" -rules "$rules" -overlay "$work/local.toml" -state-dir "$state" "$@" -duration "${secs}s" > "$log" 2>&1 &
   pid=$!
   sleep 1.5
   kill -0 "$pid" 2>/dev/null || { echo "daemon did not start:"; cat "$log"; return 1; }
 }
 start_daemon() { launch "$2" -mode "$1"; }                         # start_daemon <mode> <seconds>: phases 1 and 2
-start_follow() { launch "$1" -state-dir "$state" -status "$status"; }   # start_follow <seconds>: phase 3, the files decide
+start_follow() { launch "$1" -status "$status"; }   # start_follow <seconds>: phase 3, the files decide
 stop_daemon() { kill -TERM "$pid" 2>/dev/null; wait "$pid" 2>/dev/null; pid=""; }
 
 echo "== phase 1: monitor, identity pre-check (nothing is blocked)"

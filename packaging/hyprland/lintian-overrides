@@ -1,0 +1,4 @@
+# The release recipe uses dpkg-deb -Znone for every package to keep the
+# archives reproducible across builder versions. These files are small.
+uses-no-compression-for-control-tarball
+uses-no-compression-for-data-tarball

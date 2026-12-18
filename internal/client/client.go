@@ -9,6 +9,7 @@ package client
 
 import (
 	"context"
+	"errors"
 	"net"
 	"sync"
 	"time"
@@ -143,4 +144,14 @@ func (r *retry) pause(ctx context.Context) {
 		case <-r.c.kick:
 		}
 	}
+}
+
+// Once runs a single session. A question's negotiated capabilities expire with
+// its connection. Never carry a queued answer to a replacement daemon.
+func (c *Client) Once(ctx context.Context) error {
+	reason, _ := c.session(ctx)
+	if ctx.Err() != nil {
+		return ctx.Err()
+	}
+	return errors.New(reason)
 }

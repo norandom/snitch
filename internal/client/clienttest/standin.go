@@ -38,6 +38,7 @@ const (
 // Options are the stand-in's parameters. Operator is the uid that may write (root always
 // may): the tool passes the invoking user, a test passes another uid to be a reader.
 type Options struct {
+	Version  string // Optional advertised daemon version for feature negotiation.
 	Operator uint32
 	Now      func() time.Time  // nil: time.Now
 	Log      func(string)      // nil: the server's journal lines are dropped
@@ -102,7 +103,11 @@ func New(path string, o Options) (*StandIn, error) {
 	}
 	s := &StandIn{path: path, o: o, table: api.NewTable(o.Now),
 		lastSummary: o.Now(), conns: map[*relayConn]struct{}{}}
-	s.facts.Store(initial(o.Now()))
+	st := initial(o.Now())
+	if o.Version != "" {
+		st.Version = o.Version
+	}
+	s.facts.Store(st)
 	s.initRules(o.NoRules)
 	s.srv = api.New(api.Deps{Operator: o.Operator, Table: s.table, Facts: s.status,
 		Rules:   s.rulesFacts,

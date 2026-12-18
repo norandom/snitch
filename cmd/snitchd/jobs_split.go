@@ -1,14 +1,16 @@
 // jobs_split.go registers the jobs the desktop-split spec adds to the daemon. daemon.go is at
 // the 300-line cap, so its job list grows by one call (splitJobs) and every job of this spec is
-// appended here, each under its own condition. Nothing in this file decides or writes: the
-// jobs read facts, and a tick that fails logs and waits for the next one.
+// appended here, each under its own condition. The temporary store is active even when the API is off.
 package main
 
 import "github.com/norandom/snitch/internal/jobs"
 
 // splitJobs are this spec's jobs, in the order the daemon runs them.
-func (d *daemon) splitJobs() []jobs.Job {
-	return append(d.ownerJobs(), d.tunnelJobs()...)
+func (d *daemon) splitJobs(r *reloader) []jobs.Job {
+	d.temp.clock = r.clock
+	r.fallback = d.fallbackTemporary
+	js := append(d.ownerJobs(), d.tunnelJobs()...)
+	return append(js, jobs.Every(filePollPeriod, d.temporaryTick(r)))
 }
 
 // tunnelJobs is the tunnel classification's job (tunnelscan.go): wherever the API runs, since

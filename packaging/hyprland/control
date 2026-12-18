@@ -1,0 +1,18 @@
+Package: snitch-hyprland
+Version: (injected by the deb assembly)
+Installed-Size: (injected by the deb assembly)
+Architecture: all
+Maintainer: Marius Ciepluch <wishinet@gmail.com>
+Homepage: https://github.com/norandom/snitch
+Section: net
+Priority: optional
+Depends: snitch (= (injected by the deb assembly))
+Suggests: waybar, foot
+Description: Hyprland terminal questions and Waybar example for snitch
+ The two Hyprland configuration snippets start the snitch watcher and
+ bind keys to open a connection question or the terminal overview.
+ Choose the snippet for your compositor version and include it in your
+ configuration. The Waybar example shows the firewall state.
+ .
+ The snitch package provides the daemon and terminal client. This package
+ installs shared examples only and leaves your session unchanged.

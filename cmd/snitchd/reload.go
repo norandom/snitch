@@ -23,6 +23,7 @@ const (
 // failure the previous snapshot stays current and the error is kept for the facts until a
 // full reload succeeds. Delegates for the maps, the loader and the clock keep it testable.
 type reloader struct {
+	fallback  func(*snapshot) *snapshot
 	after     func(*snapshot)
 	onFull    func(*snapshot) func() bool
 	compiled  func() int
@@ -96,12 +97,24 @@ func (r *reloader) reload(full bool) bool {
 	return ok
 }
 
+func (r *reloader) canFallBack(cur *snapshot, full bool, err error) bool {
+	return full && err != nil && cur != nil && cur.permanent != nil && r.fallback != nil
+}
+
 // reloadLocked is reload's work under the lock; published is the snapshot it made current.
 func (r *reloader) reloadLocked(full bool) (published *snapshot, ok bool) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	cur := r.st.current()
 	next, ch, err := r.next(cur, full)
+	fileErr := err
+	if r.canFallBack(cur, full, err) {
+		// A broken file cannot extend a temporary rule. Reapply the live
+		// temporary records to the last good permanent sources.
+		next = r.fallback(cur.permanent)
+		ch = rules.Diff(cur.ent, next.ent)
+		err = nil
+	}
 	if err == nil && !full && ch.Empty() {
 		return nil, true // a re-resolve that changed nothing: no apply, no publish, no summary line
 	}
@@ -115,7 +128,11 @@ func (r *reloader) reloadLocked(full bool) (published *snapshot, ok bool) {
 	}
 	contract.Invariant(r.st.current() == cur, "the base snapshot moved during a reload")
 	if full {
-		r.lastErr = nil
+		r.lastErr = fileErr
+		if fileErr != nil {
+			r.lastErrAt = r.clock()
+			r.log(fmt.Sprintf("using previous permanent rules: %v", fileErr))
+		}
 	}
 	r.st.publish(next)
 	// Lock order: reloader.mu then dnsState.mu; the reader never takes reloader.mu.
@@ -152,7 +169,7 @@ func reresolve(cur *snapshot, notice func(string)) (*snapshot, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &snapshot{res: res, ent: rules.Encode(res), rulesErr: cur.rulesErr}, nil
+	return &snapshot{res: res, ent: rules.Encode(res), rulesErr: cur.rulesErr, permanent: cur.permanent}, nil
 }
 
 // watchFile polls every path in r.paths and reloads fully when one changed (or appeared or

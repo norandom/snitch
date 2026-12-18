@@ -30,25 +30,28 @@ func Role(uid uint32, user string, stat func(string) (os.FileInfo, error),
 	if uid == 0 {
 		return api.Writer
 	}
+	name := OperatorName(stat, read, path)
+	if name != "" && name == user {
+		return api.Writer
+	}
+	return api.Reader
+}
+
+// OperatorName uses the same file acceptance rules for the displayed name and role.
+func OperatorName(stat func(string) (os.FileInfo, error), read func(string) ([]byte, error), path string) string {
 	info, err := stat(path)
 	if err != nil || info == nil || !operatorFileAccepted(info) {
-		return api.Reader
+		return ""
 	}
 	b, err := read(path)
 	if err != nil {
-		return api.Reader
+		return ""
 	}
 	// The daemon's parsing: the first line, trimmed; an empty name names nobody.
 	name, _, _ := strings.Cut(string(b), "\n")
-	name = strings.TrimSpace(name)
-	if name == "" || name != user {
-		return api.Reader
-	}
-	return api.Writer
+	return strings.TrimSpace(name)
 }
 
-// operatorFileAccepted is the daemon's operatorFileProblem == "": a regular file, owned by
-// root, and no write bit for group or others, so a mode cannot promote a user.
 func operatorFileAccepted(info os.FileInfo) bool {
 	st, ok := info.Sys().(*syscall.Stat_t)
 	return info.Mode().IsRegular() && ok && st.Uid == 0 && info.Mode().Perm()&0o022 == 0

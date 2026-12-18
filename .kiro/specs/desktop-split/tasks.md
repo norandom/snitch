@@ -1,5 +1,13 @@
 # Implementation Plan
 
+## Current status · 2026-12-18
+
+The installed release is v1.3.0. Increments 1–3 shipped. Increment 5 has code and
+fixture tests, with live tunnel validation outstanding. Increment 4 passed the package checks for a local
+v1.4.0 candidate. Publication and desktop login checks remain pending. See [the handover](../../handover.md) for release checks.
+The dated implementation notes below are historical. The later location and
+chart milestone stays separate from the terminal release.
+
 Every task is a self-contained brief for an implementer without conversation context. Before
 a task, read `.kiro/steering/tech.md`, `.kiro/steering/fail-safes.md`, the design sections the
 task names (`.kiro/specs/desktop-split/design.md`) and `research.md` beside it (file and line
@@ -54,7 +62,7 @@ Rules for this spec:
   releases are not part of any task; smoke runs use a local throwaway tag, deleted afterwards.
 - Existing goldens are edited only where a task names the edit.
 
-- [ ] 1. Increment 1: the headless base, the KDE package and the open backend
+- [x] 1. Increment 1: the headless base, the KDE package and the open backend
 - [x] 1.1 The base package without a desktop
   - The base package's metadata recommends only the kill-switch tool, suggests nothing of a
     desktop, and describes a headless backend with a terminal client; its tree and conffile
@@ -273,7 +281,7 @@ Rules for this spec:
   - _Depends: 2.5_
   - _Requirements: 5.4, 5.5, 6.2, 11.7_
 
-- [ ] 4. Increment 4: the terminal question and the Hyprland package
+- [x] 4. Increment 4: the terminal question and the Hyprland package
 - [x] 4.1 Configuration keys for the question
   - The user configuration reads the terminal command as an argument list (no default: an
     unset terminal is the cannot-start case, and the shipped snippets pass one whose window
@@ -295,7 +303,7 @@ Rules for this spec:
   - The existing two-source merge keeps its signature; the third source is a new variant
   - _Boundary: internal/api/types.go, internal/api/codec.go, internal/rules (merge variant), their tests, examples/api.md, docs/frontends.md (the ttl line)_
   - _Requirements: 4.4, 4.13_
-- [ ] 4.3 The temporary rule store in the daemon
+- [x] 4.3 The temporary rule store in the daemon
   - A rule added with a time-to-live is kept apart from the overlay with an absolute
     deadline, persisted, and dropped at the deadline by a job under the daemon's one runner;
     rules past their deadline at start are dropped before the first load; a corrupt state
@@ -304,7 +312,7 @@ Rules for this spec:
     path, and a rule without a time-to-live landing in the overlay byte-identically
   - _Boundary: cmd/snitchd/temporary.go, cmd/snitchd/temporary_test.go, cmd/snitchd/apiwrite_rules.go, cmd/snitchd/state.go (merge call), cmd/snitchd/jobs_split.go_
   - _Requirements: 4.4_
-- [ ] 4.4 The question model
+- [x] 4.4 The question model
   - A pure model of one question: program, destination with name, protocol and port, verdict
     so far, trace; block, block temporarily and later keys; the allow keys only when the
     status carries the write-gate fact; the temporary keys only when the daemon's version
@@ -321,7 +329,7 @@ Rules for this spec:
     pinned
   - _Boundary: internal/popup, internal/ask/rule.go (temporary variant), cmd/snitch/pins_test.go, cmd/snitch/pins_guards_test.go, docs/frontends.md_
   - _Requirements: 4.1, 4.3, 4.6, 4.8, 4.9, 4.12, 4.13_
-- [ ] 4.5 The ask verb
+- [x] 4.5 The ask verb
   - `snitch ask` shows the question for a given key, or the oldest pending one, in the
     current terminal; says so and exits successfully when nothing is pending; exits as
     answered when the rules change to cover its question; distinct exit codes for answered,
@@ -330,7 +338,7 @@ Rules for this spec:
     nothing pending, covered by a rule added elsewhere, and daemon down
   - _Boundary: cmd/snitch/ask.go, cmd/snitch/ask_test.go, cmd/snitch/main.go, internal/term (popup adapter), internal/client/clienttest, cmd/snitch/pins_test.go, docs/tui.md (verb line)_
   - _Requirements: 3.6, 4.3, 4.4, 4.7_
-- [ ] 4.6 The watcher
+- [x] 4.6 The watcher
   - `snitch watch` turns events into questions with the existing policy, queues them, opens
     one at a time in the configured terminal by starting the ask verb with the question's
     key, and settles by the child's exit code; when the rules change it settles queued
@@ -373,7 +381,7 @@ Rules for this spec:
   - Done when: that test is green
   - _Boundary: packaging/hyprland/snitch.conf, packaging/hyprland/snitch.lua, packaging/hyprland/waybar-snitch.jsonc, internal/lsm/snippets_test.go, internal/lsm/snippets_parse_test.go_
   - _Requirements: 3.2, 3.3, 4.1_
-- [ ] 4.9 The Hyprland package, built, smoked and released
+- [x] 4.9 The Hyprland package, built, smoked and released
   - The third package: the three files of 4.8 under the shared data directory, depends on
     the base at the same version, no relation to any KDE package, no maintainer script
   - Smoke group on both distributions: files; both snippets checked by pattern against
@@ -386,7 +394,7 @@ Rules for this spec:
   - _Boundary: .dagger/deb.go (table entry), packaging/hyprland/control, packaging/hyprland/lintian-overrides, .dagger/smoke.go (Hyprland group, lintian per file already), .github/workflows/release.yml (one more entry), internal/lsm/release_test.go, internal/lsm/releasepins_test.go, internal/lsm/debpkg_test.go, internal/lsm/debkde_test.go (the pins that count packages and assets)_
   - _Depends: 4.6, 4.8_
   - _Requirements: 3.1, 3.6, 11.1, 11.2, 11.3_
-- [ ] 4.10 Documentation of the question
+- [x] 4.10 Documentation of the question
   - `docs/hyprland.md`: the one include line per syntax, the watcher, the question keys, the
     bindings, the bar module, how the tray is started where the bar hosts one, what works
     without a tray host or notification server, that no terminal is configured by default
@@ -594,7 +602,7 @@ Rules for this spec:
   - _Blocked: gated; the operator gave no go on 2026-11-28_
 
 - [ ] 7. Close-out
-- [ ] 7.1 Documentation cross-check
+- [x] 7.1 Documentation cross-check
   - A test compares the optional facts and request types in the API types with
     `examples/api.md`; the front-end guide lists the new facts; steering and roadmap point
     the superseded items (`headless-deb`, `popups-trace`, `unknown-bucket`,
@@ -603,7 +611,7 @@ Rules for this spec:
   - Done when: that test is green and the roadmap has no open item this spec delivered
   - _Boundary: internal/api/doc_test.go, examples/api.md, docs/frontends.md, .kiro/steering/*.md, CLAUDE.md, .dagger (comments only: "eight-check lint contract" in five places, seven checks exist), cmd/snitchd (a TestMain that makes the iterator loader a failing stub for the whole package, so no test can load a kernel object)_
   - _Requirements: 11.8, 12.5_
-- [ ] 7.2 The whole tree is clean
+- [x] 7.2 The whole tree is clean
   - Done when: `gofmt -l .` prints nothing and `go vet ./...`, `go test -race ./...`,
     `sh scripts/caps.sh`, `dagger call lint-all`, `dagger call bindings` and the smoke on
     both distributions are green
@@ -1380,3 +1388,26 @@ Rules for this spec:
   `cmd/snitchd/temporary_store.go`, `temporary_check.go`. Give the implementer the time
   the task needs; do not time-box it.
 
+
+- 2026-12-18, tasks 4.3–4.6 and 4.10. The daemon keeps temporary rules separately
+  in `temporary.json`, reloads on a two-second tick and rejects overlaps that
+  would discard other deny keys. The table labels the temporary source. On
+  broken permanent files, expiry uses the last good permanent snapshot.
+  The terminal uses a single connection for version negotiation and writes,
+  refreshes coverage after lost state lines, and starts the key guard at first
+  render. The watcher runs one child, retries failed launches and uses an
+  advisory lock. No write gate is advertised. Tests include a pseudo-terminal,
+  a stand-in daemon and a stub terminal. The test scripts use isolated state.
+  The full Go race suite, vet and architecture caps passed.
+
+- 2026-12-18, tasks 4.9, 7.1 and 7.2. Isolated local tag v1.4.0 at fbb785e
+  for verification only. No release published. The three debs and their
+  checksums passed assembly and verification. Both Ubuntu 26.04 and Debian
+  Forky passed all 15 smoke groups, including the version refusal, coexistence
+  and independent removal in group 14. Lintian passed with the native-package
+  changelog filename warning. Dagger lint-all passed, including the pinned
+  bindings comparison. The API reference test checks request headings and
+  optional field names. TTLSince matches the candidate. TestMain disables
+  the owner iterator in daemon unit tests. Go formatting, vet (default,
+  root and live tags), race tests and caps passed. Repeat release checks
+  after increment 6. The operator session checks in 7.3 remain open.

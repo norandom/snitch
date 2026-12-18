@@ -27,7 +27,7 @@ Every key, view, column, verb, CLI flag, and configuration key of the Python ref
 
 ### Popup Keys (`snitch ask`)
 
-- [x] `o` / `x` / `O` / `X` / `esc` (in `snitch ask` popup) — **`deviation`**: **no `watch`, `ask` and `baseline` verbs** in this binary; interactive allow/block/temporary/snooze popups return with `popups-trace`.
+- [x] `x`, `X` and `esc` block, block temporarily and defer. Allow keys require the future write gate.
 
 ### New Keys in the Go Binary
 
@@ -68,7 +68,7 @@ Every key, view, column, verb, CLI flag, and configuration key of the Python ref
 
 ### Alert Popup View (`snitch ask`)
 
-- [x] Alert popup terminal view (`snitch ask FILE`) — **`deviation`**: **no `watch`, `ask` and `baseline` verbs**; deferred to `popups-trace`.
+- [x] The terminal question reads its facts from the daemon and takes an optional lookup key.
 
 ## Overview Table Columns
 
@@ -88,18 +88,18 @@ Every verb in Python's `argparse` `choices=["overview", "egress", "watch", "ask"
 
 - [x] `(no verb)` / `overview` — **`deviation`**: invoking `snitch` with no verb opens the overview (**`same`**); however, passing the literal word `snitch overview` exits `2` as an unknown command in Go (whereas Python accepted both no verb and `overview`).
 - [x] `egress` (`snitch egress`) — **`same`**: opens the TUI directly on the egress graph view.
-- [x] `watch` (`snitch watch`) — **`deviation`**: **no `watch`, `ask` and `baseline` verbs**; background popup watcher is deferred to `popups-trace`.
-- [x] `ask` (`snitch ask FILE`) — **`deviation`**: **no `watch`, `ask` and `baseline` verbs**; alert popup command is deferred to `popups-trace`.
+- [x] `snitch watch` opens one question at a time in the configured terminal.
+- [x] `snitch ask` selects from the daemon snapshot. It takes no question file.
 - [x] `status` (`snitch status`) — **`deviation`**: prints the same Waybar JSON (`text` with `\U000F0498`/`\U000F0499` shield + 1 h denied count, `class` `allow`/`deny`/`down`, `tooltip`) and exits `0`, **but** queries `snitchd` over the Unix socket with an 800 ms timeout and ignores `config.toml` instead of reading `/var/lib/littlesnitch/...` and `$XDG_RUNTIME_DIR/snitch/status.json`.
 - [x] `default` (`snitch default deny|allow [--keep]`) — **`deviation`**: keeps `snitch default deny|allow [--keep]` CLI syntax, **but** sends `trial`/`keep`/`end` RPCs to `snitchd` over the Unix socket (5 s per-RPC timeout, 0.6 s `[y/N]` terminal confirmation when the daemon asks a question) instead of calling `sudo`, `snitch-trial`, `systemctl`, `baseline`, or `pkill waybar`.
-- [x] `baseline` (`snitch baseline [--dev]`) — **`deviation`**: **no `watch`, `ask` and `baseline` verbs**; `snitchd` loads declarative baseline and program rule files directly rather than injecting imperative rules from the client.
+- [x] `baseline` (`snitch baseline [--dev]`) — **`deviation`**: **no `baseline` verb**; `snitchd` loads declarative baseline and program rule files directly rather than injecting imperative rules from the client.
 - [x] `tray` (`snitch tray`) — **`deviation`**: new verb in the Go binary (StatusNotifierItem desktop tray client from `kde-tray`; absent in the Python client).
 - [x] `-version` / `--version` — **`deviation`**: new in the Go binary (prints build version and exits `0`; absent in the Python client).
 
 ## CLI Flags
 
 - [x] `--since` (`--since WINDOW`, also `-since` in Go) — **`deviation`**: selects the starting time window in overview and `egress`, **restricted to the daemon's five time windows only** (`15m`, `30m`, `1h`, `24h`, `7d`; exit `2` otherwise) and accepted only on overview/`egress` (rejected on `status`/`default`, whereas Python's `argparse` parsed it globally).
-- [x] `--dev` (`snitch baseline --dev`) — **`deviation`**: removed along with the `baseline` verb (**no `watch`, `ask` and `baseline` verbs**).
+- [x] `--dev` (`snitch baseline --dev`) — **`deviation`**: removed along with the `baseline` verb (**no `baseline` verb**).
 - [x] `--keep` (`snitch default deny --keep`, also `-keep` in Go) — **`deviation`**: keeps enforce mode across deadlines and reboots, **but** sends a `keep` RPC to `snitchd` instead of deleting `/var/lib/snitch-trial/deadline` via `sudo`.
 - [x] `-h` / `--help` (`argparse` help) — **`deviation`**: not implemented in Go; unknown flags print an error and the one-line usage string with exit code `2`.
 - [x] `-api PATH` / `--api PATH` — **`deviation`**: new flag in Go selecting the `snitchd` Unix socket (default `/run/snitch/api.sock`; overview, `egress`, `status`, and `default` accept both `-api PATH` and `--api PATH`, whereas `tray` accepts `-api PATH` only); Python hardcoded `ws://127.0.0.1:3031/stream`.
@@ -112,8 +112,8 @@ Every verb in Python's `argparse` `choices=["overview", "egress", "watch", "ask"
 - [x] `since` (default `"1h"`) — **`deviation`**: same default, **restricted to the daemon's five time windows only** (`15m`, `30m`, `1h`, `24h`, `7d`); ignored by `snitch status`.
 - [x] `protect` (Python code default `["hypr-rdp", "sshd", "littlesnitch"]`, docstring `["hypr-rdp", "sshd"]`) — **`deviation`**: Go defaults to `["hypr-rdp", "sshd"]` (without `"littlesnitch"`), and `config.toml` entries only **add** to this floor so `hypr-rdp` and `sshd` stay protected even if omitted in `config.toml`.
 - [x] `resort` (default `[10, 20]`) — **`same`**: positive whole-second intervals cycled by `s`; Go rejects empty or non-positive values with exit `2`.
-- [x] `temporary` (default `"15m"`) — **`deviation`**: read by `conf.Load` since `desktop-split` task 4.1 for the terminal question, whose verbs (`watch`, `ask`) do not exist yet; a value it refuses keeps the default and does not stop the terminal UI or `snitch default`.
-- [x] `snooze` (default `"10m"`) — **`deviation`**: read by `conf.Load` since `desktop-split` task 4.1 for the terminal question, whose verbs (`watch`, `ask`) do not exist yet; a value it refuses keeps the default and does not stop the terminal UI or `snitch default`.
+- [x] `temporary` defaults to `15m` for temporary answers.
+- [x] `snooze` defaults to `10m` for the watcher.
 - [x] `trial` (default `"10m"`) — **`deviation`**: same default, **but** parsed via `time.ParseDuration` and bounded to `1m`..`1h` (exit `2` outside bounds) to match `snitchd` (and ignored by `snitch status`).
-- [x] `session` (default `"/usr/bin/start-hyprland"`) — **`deviation`**: ignored without error by `conf.Load` because **no `watch`, `ask` and `baseline` verbs** (and no `x via y` senders) exist in this binary.
-- [x] `terminal` (default `"foot --app-id=snitch-alert -e"`) — **`deviation`**: read by `conf.Load` since `desktop-split` task 4.1 for the terminal question, whose verbs (`watch`, `ask`) do not exist yet; a value it refuses keeps the default and does not stop the terminal UI or `snitch default`. The Go form of `terminal` is a list of strings; the Python client's string form is refused for that key only.
+- [x] `session` is ignored.
+- [x] `terminal` takes an argument list and has no default. The Hyprland snippets pass the terminal explicitly.

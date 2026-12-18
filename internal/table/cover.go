@@ -1,6 +1,6 @@
 // cover.go finds the effective rule covering a connection key at a given tree level in the
 // kernel's documented lookup order, classifying whether the match is the row's own rule,
-// comes from the overlay, and which level holds it.
+// comes from the overlay or temporary store, and which level holds it.
 //
 // Fail-safe implications: none on kernel egress. Advisory read-only lookup over RuleViews;
 // kernel enforcement lives in BPF maps.
@@ -17,11 +17,12 @@ import (
 
 // Covering describes the effective rule that covers a connection key at a tree level.
 type Covering struct {
-	Rule    api.RuleView
-	Own     bool
-	Overlay bool
-	By      Level
-	Found   bool
+	Rule      api.RuleView
+	Own       bool
+	Overlay   bool
+	Temporary bool
+	By        Level
+	Found     bool
 }
 
 type matchRank struct {
@@ -30,7 +31,7 @@ type matchRank struct {
 	prefixBits int
 	isCIDR     int
 	nameLen    int
-	overlay    int
+	source     int
 	id         int
 }
 
@@ -80,7 +81,7 @@ func matchProgramRule(rule api.RuleView, hasAddr bool, addr netip.Addr, progs ma
 	if hasAddr && ((addr.Is4() && rule.To != "0.0.0.0/0") || (addr.Is6() && rule.To != "::/0")) {
 		return matchRank{}, false
 	}
-	return matchRank{progSpec: progSpec, overlay: overlayBit(rule, overlay), id: rule.Id}, true
+	return matchRank{progSpec: progSpec, source: sourceRank(rule, overlay), id: rule.Id}, true
 }
 
 func matchRule(rule api.RuleView, k Key, name string, hasAddr bool, addr netip.Addr, progs map[string]bool, overlay string) (matchRank, bool) {
@@ -98,7 +99,7 @@ func matchRule(rule api.RuleView, k Key, name string, hasAddr bool, addr netip.A
 	}
 	return matchRank{
 		progSpec: progSpec, protoPort: ppRank, prefixBits: bits,
-		isCIDR: isCIDR, nameLen: nameLen, overlay: overlayBit(rule, overlay), id: rule.Id,
+		isCIDR: isCIDR, nameLen: nameLen, source: sourceRank(rule, overlay), id: rule.Id,
 	}, true
 }
 
@@ -208,7 +209,7 @@ func compareRank(a, b matchRank) int {
 		cmp.Compare(a.prefixBits, b.prefixBits),
 		cmp.Compare(a.isCIDR, b.isCIDR),
 		cmp.Compare(a.nameLen, b.nameLen),
-		cmp.Compare(a.overlay, b.overlay),
+		cmp.Compare(a.source, b.source),
 		cmp.Compare(a.id, b.id),
 	)
 }
@@ -220,11 +221,12 @@ func classifyCovering(best api.RuleView, k Key, at Level, overlay string) Coveri
 		exactPort(best.Port, k.Port)
 	by := classifyBy(progSpec, progWide, exactAddr, best.To, at)
 	return Covering{
-		Rule:    best,
-		Own:     classifyOwn(progSpec, progWide, exactAddr, by, at),
-		Overlay: isOverlay(best, overlay),
-		By:      by,
-		Found:   true,
+		Rule:      best,
+		Own:       classifyOwn(progSpec, progWide, exactAddr, by, at),
+		Overlay:   isOverlay(best, overlay),
+		Temporary: best.Source == SourceTemporary,
+		By:        by,
+		Found:     true,
 	}
 }
 
@@ -263,10 +265,16 @@ func exactProto(rp, kp string) bool    { return !isAnyProto(rp) && kp != "" && s
 func exactPort(rp int, kp uint16) bool { return rp > 0 && rp <= 65535 && uint16(rp) == kp }
 func isTCPOrUDP(p string) bool         { return strings.EqualFold(p, "tcp") || strings.EqualFold(p, "udp") }
 func isOverlay(r api.RuleView, overlay string) bool {
-	return r.Source != "" && overlay != "" && r.Source == overlay
+	return r.Source != SourceTemporary && overlay != "" && r.Source == overlay
 }
 
-func overlayBit(r api.RuleView, overlay string) int {
+// SourceTemporary is the wire label of the temporary store.
+const SourceTemporary = "temporary"
+
+func sourceRank(r api.RuleView, overlay string) int {
+	if r.Source == SourceTemporary {
+		return 2
+	}
 	if isOverlay(r, overlay) {
 		return 1
 	}

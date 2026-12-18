@@ -29,7 +29,7 @@ bindings check regenerates in the pinned image and compares. Never edited by han
 
 ### Binaries
 **Location**: `cmd/snitchd/` (root daemon), `cmd/snitch/` (user binary: `snitch` overview TUI,
-`egress`, `status`, `default`, `api`, `tray`, `-version`)
+`egress`, `status`, `default`, `api`, `tray`, `watch`, `ask`, `-version`)
 **Purpose**: `main` packages: flag parsing, wiring, signal handling. Logic that needs a unit
 test moves into an `internal/` package. `go build -o snitch ./cmd/snitch` (or `/tmp/snitch`
 when keeping the repo root clean) builds the unified operator binary.
@@ -46,8 +46,8 @@ and one-shot verbs; the 7-state KDE tray (`sni` imports `tray`, which imports `a
 encoding, and is tested without root.
 
 ### Service units, packages and assets
-**Location**: `systemd/` (`snitchd.service`, `snitchd-trial-boot.service`), `desktop/`, `packaging/` (with `packaging/kde/`), `docs/*.png`
-**Purpose**: daemon service and boot-revert units; the tray's one desktop entry (`snitch-tray.desktop`, shipped twice by `snitch-kde`: `/etc/xdg/autostart/` and `/usr/share/applications/`); Debian packaging inputs, one directory per package, each a row of the package table in `.dagger/deb.go` — `packaging/` for the base `snitch` (control, conffile list, lintian overrides, GRUB drop-in, `lsm-cmdline` helper, `postinst`/`prerm`/`postrm`), `packaging/kde/` for `snitch-kde` (control and lintian overrides only: no conffile, no maintainer script), and, from desktop-split increment 4 on, `packaging/hyprland/` (not in the tree yet); and documentation screenshots. Lint `scripts/*.sh` and `packaging/*.sh` with `shellcheck`.
+**Location**: `systemd/` (`snitchd.service`, `snitchd-trial-boot.service`), `desktop/`, `packaging/` (with `packaging/kde/` and `packaging/hyprland/`), `docs/*.png`
+**Purpose**: daemon service and boot-revert units; the tray's one desktop entry (`snitch-tray.desktop`, shipped twice by `snitch-kde`: `/etc/xdg/autostart/` and `/usr/share/applications/`); Debian packaging inputs, one directory per package, each a row of the package table in `.dagger/deb.go` — `packaging/` for the base `snitch` (control, conffile list, lintian overrides, GRUB drop-in, `lsm-cmdline` helper, `postinst`/`prerm`/`postrm`), `packaging/kde/` for `snitch-kde` (control and lintian overrides only: no conffile, no maintainer script), and `packaging/hyprland/` (two compositor snippets and the Waybar example); and documentation screenshots. Lint `scripts/*.sh` and `packaging/*.sh` with `shellcheck`.
 
 ### Documentation
 **Location**: `README.md`, `docs/*.md`, `examples/`

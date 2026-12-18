@@ -3,10 +3,9 @@
 // 11.3, 12.2): the debs installed and driven for real in each contract distro's own
 // userspace, inside containers, from one `dagger call`. The assertions are
 // the design's groups - ci-debs' ten and desktop-split's eleventh to
-// fifteenth, four of which exist today (14 is the Hyprland package's, a later
-// increment): the base alone, the upgrade from the released 1.2.0 package, the
+// fifteenth: the base alone, the upgrade from the released 1.2.0 package, the
 // KDE package, into which the tray's headless exercise (group 8) moved,
-// after its install, and the front-end guide's example against the stand-in
+// after its install, the Hyprland package, and the front-end guide's example against the stand-in
 // with only the base installed - every one named in the log as it passes or
 // fails, and any failure exits non-zero naming its group.
 //
@@ -60,7 +59,7 @@ import (
 // failing group is always named in the log. The EXIT trap removes the
 // sibling: a privileged container must never outlive its smoke run, whatever
 // the run's outcome. Every value the scripts parameterize rides the
-// environment (DISTRO, IMAGE, DEBFILE, KDEFILE, PKGVER, and for the released
+// environment (DISTRO, IMAGE, DEBFILE, KDEFILE, HYPRFILE, PKGVER, and for the released
 // 1.2.0 package the upgrade group starts from, OLDDEB_URL and OLDDEB_SHA256),
 // never string interpolation - the debTreeScript rule, same reason.
 const smokeDriverScript = `#!/usr/bin/env bash
@@ -156,6 +155,8 @@ docker cp "/deb/$DEBFILE" "$S:/deb.deb" || die "stage: the deb never reached the
 step "stage: $DEBFILE"
 docker cp "/deb/$KDEFILE" "$S:/kde.deb" || die "stage: the KDE package never reached the sibling"
 step "stage: $KDEFILE"
+docker cp "/deb/$HYPRFILE" "$S:/hypr.deb" || die "stage: Hyprland package missing"
+step "stage: $HYPRFILE"
 docker cp /tmp/old.deb "$S:/old.deb" || die "stage: the released 1.2.0 deb never reached the sibling"
 step "stage: the released 1.2.0 deb, sha256 verified against the pin"
 
@@ -211,6 +212,7 @@ group "9 boot setting" "9-boot-setting.sh"
 group "11 base alone" "11-base-alone.sh"
 group "12 upgrade from 1.2.0" "12-upgrade.sh"
 group "13 KDE package" "13-kde-package.sh"
+group "14 Hyprland package" "14-hyprland-package.sh"
 group "15 front-end example" "15-front-end-example.sh"
 
 # Group 10 runs HERE, not in the sibling: lintian judges the deb FILE against
@@ -1346,6 +1348,71 @@ rm -rf "$stubbin" /tmp/g13.expect /tmp/g13.*
 say "purged again, no package and no entry left; for snitch-kde $kdever over the base $PKGVER: the same-version dependency (refused at $oldver), files and modes without a maintainer script, a user's disabling entry kept through install, upgrade and removal, a removal that leaves the base and its services, and the entry back after a reinstall"
 `
 
+// Group 14 exercises both configuration formats without installing a compositor.
+// The real window placement and key bindings need a running Hyprland session.
+const smokeHyprlandPackageScript = `#!/usr/bin/env bash
+set -euo pipefail
+die() { echo "smoke: $DISTRO: 14 Hyprland package: FAIL: $*"; exit 1; }
+root=/usr/share/snitch/hyprland
+[ "$(dpkg-deb -f /hypr.deb Version)" = "$PKGVER" ] || die "wrong version"
+[ "$(dpkg-deb -f /hypr.deb Depends)" = "snitch (= $PKGVER)" ] || die "wrong base dependency"
+[ "$(dpkg-deb -f /hypr.deb Suggests)" = "waybar, foot" ] || die "wrong suggestions"
+for field in Pre-Depends Recommends Enhances Breaks Conflicts Replaces Provides; do
+	[ -z "$(dpkg-deb -f /hypr.deb "$field")" ] || die "unexpected relation: $field"
+done
+
+# Prove the version dependency with the same released base as group 13.
+oldver=$(dpkg-deb -f /old.deb Version)
+dpkg -i /old.deb </dev/null
+rc=0
+apt-get install --assume-yes /hypr.deb </dev/null >/tmp/g14.apt 2>&1 || rc=$?
+[ "$rc" -eq 100 ] && grep -qF "Depends: snitch (= $PKGVER) but $oldver" /tmp/g14.apt ||
+	{ cat /tmp/g14.apt; die "missing version refusal"; }
+[ ! -e "$root" ] || die "files laid despite the refusal"
+dpkg -P snitch </dev/null
+
+dpkg -i /deb.deb </dev/null
+dpkg -i /hypr.deb </dev/null
+for f in /var/lib/dpkg/info/snitch-hyprland.*; do
+	case "$f" in
+		*.list|*.md5sums) ;;
+		*) die "unexpected control member $f" ;;
+	esac
+done
+dpkg -i /kde.deb </dev/null
+for f in snitch.conf snitch.lua waybar-snitch.jsonc; do
+	[ "$(stat -c '%a:%u:%g' "$root/$f")" = 644:0:0 ] || die "wrong mode or owner: $f"
+	dpkg -L snitch-hyprland | grep -Fx "$root/$f" || die "missing $f"
+done
+cd "$root"
+grep -Fx 'exec-once = /usr/bin/snitch watch -terminal $snitchAskTerminal' snitch.conf
+grep -Fx 'bind = SUPER, N, exec, $snitchAskTerminal /usr/bin/snitch ask' snitch.conf
+grep -Fx 'bind = SUPER SHIFT, N, exec, $snitchUiTerminal /usr/bin/snitch' snitch.conf
+grep -Fx 'windowrule {' snitch.conf
+grep -Fx '    match:class = ^(snitch-ask)$' snitch.conf
+grep -Fx '    float = yes' snitch.conf
+grep -Fx '    center = yes' snitch.conf
+grep -Fx 'hl.on("hyprland.start", function()' snitch.lua
+grep -Fx '    hl.exec_cmd("/usr/bin/snitch watch -terminal " .. snitch_ask_terminal)' snitch.lua
+grep -Fx 'hl.bind("SUPER + N", hl.dsp.exec_cmd(snitch_ask_terminal .. " /usr/bin/snitch ask"))' snitch.lua
+grep -Fx 'hl.bind("SUPER + SHIFT + N", hl.dsp.exec_cmd(snitch_ui_terminal .. " /usr/bin/snitch"))' snitch.lua
+grep -Fx 'hl.window_rule({' snitch.lua
+grep -Fx '    match = { class = "^(snitch-ask)$" },' snitch.lua
+grep -Fx '    float = true,' snitch.lua
+grep -Fx '    center = true,' snitch.lua
+grep -F '"exec": "/usr/bin/snitch status"' waybar-snitch.jsonc
+cd /
+dpkg -r snitch-hyprland </dev/null
+[ ! -e "$root" ] || die "configuration survived removal"
+for pkg in snitch snitch-kde; do
+	dpkg -s "$pkg" | grep -Fx 'Status: install ok installed' || die "$pkg lost"
+done
+[ -x /usr/bin/snitch ] && [ -f /etc/xdg/autostart/snitch-tray.desktop ] || die "base or tray file lost"
+dpkg -P snitch-kde </dev/null
+dpkg -P snitch </dev/null
+echo "smoke: $DISTRO: 14 Hyprland package: refused over $oldver, installed alongside KDE at $PKGVER, removed independently"
+`
+
 // smokeFrontEndExampleScript is assertion group 15 (desktop-split task 1.7,
 // requirements 12.2, 12.3, 1.4): the front-end guide's complete example
 // (docs/frontends.md, scripts/frontend-example.sh) run as a third party would
@@ -1485,7 +1552,7 @@ say "with only the base installed: $(grep '^state: ' "$out"); $(grep '^question:
 // packages this commit and tag produce; the engine caches that whole chain,
 // so a Deb that just ran (or just ran in another distro's smoke) is free. Not
 // a +check: the answer is a verdict, but a verdict that runs minutes of
-// containers per distro on every `dagger check` would make the eight-check
+// containers per distro on every `dagger check` would make the seven-check
 // lint contract a lie by performance - the smoke is invoked when a release
 // asks for it.
 func (c *Snitch) Smoke(
@@ -1540,7 +1607,7 @@ func (c *Snitch) Smoke(
 // package directory passes to both distros' smokes, so no invocation can
 // ever mix binaries from two commits or two tags (5.5's single-published-deb
 // rule holds inside the pipeline, not just across it). Not a +check, for
-// the same reason as Deb itself: the answer is the artifact, the eight-check
+// the same reason as Deb itself: the answer is the artifact, the seven-check
 // lint contract keeps its shape, and a release asks for this gate by name
 // when it wants it.
 func (c *Snitch) DebRelease(
@@ -1692,6 +1759,7 @@ func smokeContainer(distro Distro, image, version string, deb *dagger.Directory,
 		WithEnvVariable("IMAGE", image).
 		WithEnvVariable("DEBFILE", "snitch_"+strings.TrimPrefix(version, "v")+"_amd64.deb").
 		WithEnvVariable("KDEFILE", "snitch-kde_"+strings.TrimPrefix(version, "v")+"_all.deb").
+		WithEnvVariable("HYPRFILE", "snitch-hyprland_"+strings.TrimPrefix(version, "v")+"_all.deb").
 		WithEnvVariable("PKGVER", strings.TrimPrefix(version, "v")).
 		WithEnvVariable("OLDDEB_URL", oldDebURL).
 		WithEnvVariable("OLDDEB_SHA256", oldDebSHA256).
@@ -1714,6 +1782,7 @@ func smokeContainer(distro Distro, image, version string, deb *dagger.Directory,
 		WithNewFile("/smoke/groups/11-base-alone.sh", smokeBaseAloneScript).
 		WithNewFile("/smoke/groups/12-upgrade.sh", smokeUpgradeScript).
 		WithNewFile("/smoke/groups/13-kde-package.sh", smokeKdePackageScript).
+		WithNewFile("/smoke/groups/14-hyprland-package.sh", smokeHyprlandPackageScript).
 		WithNewFile("/smoke/groups/15-front-end-example.sh", smokeFrontEndExampleScript)
 }
 

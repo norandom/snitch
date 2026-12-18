@@ -8,7 +8,7 @@ connections nobody has decided on yet.
 
 It replaces the closed-source Little Snitch for Linux daemon and legacy frontend: both
 `snitchd` and the `snitch` operator binary are Go in this repo, with interactive alert
-popups (`watch`/`ask`) and process tracing returning in `popups-trace`.
+questions (`watch`/`ask`) and process tracing in `desktop-split`.
 
 ## Who it is for
 

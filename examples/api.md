@@ -640,20 +640,19 @@ one of `ttl: must be between 1m and 24h` (zero, negative, out of range),
 quotes the value. A `ttl` on any other request type is refused with
 `ttl: only rule.add takes a time-to-live`. A daemon older than 1.4.0 ignores the field and
 writes a permanent rule, so a client sends `ttl` only to a daemon whose `status.version` is at
-least 1.4.0 (`docs/frontends.md`). Keeping a temporary rule apart from the overlay and dropping
-it at its deadline is the daemon's next step (desktop-split task 4.3). Until then the request
-decoder accepts a valid `ttl`, and the daemon refuses the request with
-`ttl: this daemon does not keep temporary rules yet` before its own checks of the rule and
-before it writes anything, so the rule does not land in the overlay as a permanent one.
-A temporary rule is to be reported with `source: "temporary"` in `rules` and in an event's
-`rule`.
+least 1.4.0 (`docs/frontends.md`). The daemon saves temporary rules separately in
+`temporary.json` in its state directory. Each absolute deadline survives daemon restarts.
+The daemon checks deadlines every two seconds and before the first load. The effective rule
+has `source: "temporary"` in `rules` and in an event's `rule`. Adding the same temporary key
+again replaces it and sets a new deadline. The daemon refuses overlapping temporary keys
+and any temporary rule that would also remove part of a wider deny.
 
 ```json
 {"type": "rule.add", "id": 14, "program": "curl", "to": "203.0.113.7", "proto": "tcp", "port": 443, "verdict": "deny", "ttl": "15m"}
 ```
 
 ```json
-{"type": "error", "id": 14, "error": "ttl: this daemon does not keep temporary rules yet"}
+{"type": "reply", "id": 14, "ok": true, "text": "temporary rule added: curl to 203.0.113.7/32 tcp port 443 deny until 2026-12-18T12:15:00Z (applies within 5 s)"}
 ```
 
 ```json
@@ -666,8 +665,9 @@ A temporary rule is to be reported with `source: "temporary"` in `rules` and in 
 
 ### rule.remove
 
-Removes one overlay rule by its key: `program`, `to`, and `proto` and `port` as they were
+Removes one temporary or overlay rule by its key: `program`, `to`, and `proto` and `port` as they were
 added (`proto` absent or `any` and `port` absent or 0 mean the any-proto, any-port rule).
+When both sources hold the key, the daemon removes the temporary rule first and names it in the reply.
 Required: `program`, `to`. A rule that lives in the deployed file is refused with the file to
 edit (`edit /etc/snitch/rules.toml`); ids are never used, they change on every reload.
 `to` accepts a domain name too, with the same invalid-destination refusal as `rule.add`.

@@ -76,8 +76,8 @@ func guideText(t *testing.T) string {
 
 // heldPackages lists the packages held to the guide, sorted: the front-end packages by name,
 // and every other package the allowlist grants a request that is not the terminal UI's own.
-// cmd/snitch is among the latter on purpose (the tray verb lives there, and so will the
-// question verbs), and a front-end package pinned later is held without a change here; a
+// cmd/snitch is among the latter on purpose (the tray and terminal
+// question verbs live there), and a front-end package pinned later is held without a change here; a
 // helper that sends nothing is vacuous.
 func heldPackages() []string {
 	held := slices.Clone(frontendPkgs)

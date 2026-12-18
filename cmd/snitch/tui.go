@@ -102,6 +102,10 @@ func startTUIJobs(s tuiSetup, stderr io.Writer, extra []jobs.Job) int {
 }
 
 func newTUIClient(apiPath string, inbox chan<- any, stop <-chan struct{}) *client.Client {
+	return newUIClient(apiPath, inbox, stop, peerCreds)
+}
+
+func newUIClient(apiPath string, inbox chan<- any, stop <-chan struct{}, peer func(net.Conn) (uint32, bool)) *client.Client {
 	return client.New(client.Config{
 		Path: apiPath, Dial: dialUnix,
 		Sink: func(m client.Msg) {
@@ -113,7 +117,7 @@ func newTUIClient(apiPath string, inbox chan<- any, stop <-chan struct{}) *clien
 		Log: func(string) {}, Now: time.Now,
 		Poll: pollEvery, Gap: statusGap, AnswerWait: answerWait,
 		BackoffMin: backoffMin, BackoffMax: backoffMax,
-		Table: true, Peer: peerCreds,
+		Table: true, Peer: peer,
 	})
 }
 

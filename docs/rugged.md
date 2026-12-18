@@ -6,7 +6,7 @@ Situation: before a `v*` tag, the repo wants one command that proves the tree is
 Complication: the proof has two halves, and only one of them fits in a hosted runner.
 Question: what do you run, where, and what does each half actually prove?
 Answer: `dagger call rugged --fuzz-duration 30s` for everything the pipeline can do, and
-`sudo scripts/root-checks.sh --at <commit>` on a real Linux host with the `bpf` LSM active
+`sudo scripts/root-checks.sh --previous /usr/local/sbin/snitchd` on a real Linux host with the `bpf` LSM active
 for the part that loads kernel programs. Run both, in that order, then tag.
 
 ## What rugged is
@@ -42,12 +42,12 @@ the root half is a script the operator runs, by design:
 
 ```sh
 stat -c %a /tmp                              # must be 1777; the script refuses otherwise
-sudo scripts/root-checks.sh --at <commit to tag>
+sudo scripts/root-checks.sh --previous /usr/local/sbin/snitchd
 ```
 
-`--at <rev>` checks out exactly that commit in a temporary detached worktree and removes
-it afterwards, so the run proves the commit you are about to tag while work continues on
-main. The script, and nothing else:
+Run from clean `main` and verify the installed executable is the previous
+release before starting. Passing its absolute path avoids creating a Git
+worktree. Keep the checkout unchanged until the gate completes. The script
 
 1. builds the daemon as your own user (not root),
 2. runs the DNS tap root tests (`scripts/dns-progtest.sh`): both programs load and pass the
@@ -108,7 +108,7 @@ nothing in the release path runs it.
 
 ```sh
 dagger call rugged --fuzz-duration 30s           # pipeline half, on any machine with the engine
-sudo scripts/root-checks.sh --at <commit>        # kernel half, on the dev VM
+sudo scripts/root-checks.sh --previous /usr/local/sbin/snitchd        # kernel half, on the dev VM
  git tag vX.Y.Z && git push origin vX.Y.Z        # then release.yml: checks, release-build + deb, publish
 ```
 

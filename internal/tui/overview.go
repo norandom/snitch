@@ -193,7 +193,6 @@ func maxTS(cur time.Time, raw string) time.Time {
 	}
 	return cur
 }
-
 func detailRulesLines(m Model, row table.Row) []Line {
 	rules := programRules(m, row)
 	if len(rules) == 0 {
@@ -202,6 +201,9 @@ func detailRulesLines(m Model, row table.Row) []Line {
 	out := make([]Line, 2)
 	for i := 0; i < 2 && i < len(rules); i++ {
 		rv := rules[i]
+		if rv.Source == table.SourceTemporary {
+			rv.Verdict, rv.Source = "temporary "+rv.Verdict, ""
+		}
 		pp := map[bool]string{true: "", false: rv.Protocol}[rv.Protocol == "any"]
 		if pp != "" && rv.Port > 0 {
 			pp += "/" + strconv.Itoa(rv.Port)

@@ -1,5 +1,7 @@
 # Implementation Plan
 
+The validation in `664066e` and host check in `dfd92f9` close the parent tasks below.
+
 Every task below is a self-contained brief for an implementer without conversation context.
 Before a task, read `.kiro/steering/tech.md`, `.kiro/steering/fail-safes.md`, the design
 sections named in the task (`.kiro/specs/kde-tray/design.md`), `research.md` in the same
@@ -25,7 +27,7 @@ icon is visible, the menu opens) waits for the operator at the desktop and is re
 research.md. Pushes, tags and releases are not part of any task. Tasks in the same Go package run one
 at a time; `(P)` tasks touch disjoint files.
 
-- [ ] 1. Foundation: the binary, the session bus, the stand-in daemon
+- [x] 1. Foundation: the binary, the session bus, the stand-in daemon
 - [x] 1.1 The `snitch` binary's skeleton and its import pin
   - A second `main` package beside snitchd's, in the same shape: a bare word is a verb, `tray`
     is the only one and for now answers `snitch tray: not built yet` with exit 1; `-version`
@@ -73,7 +75,7 @@ at a time; `(P)` tasks touch disjoint files.
   - _Boundary: internal/client/clienttest/standin.go, standin_test.go, tools/fakedaemon/main.go_
   - _Requirements: 9.3, 9.5_
 
-- [ ] 2. The daemon channel and the question policy
+- [x] 2. The daemon channel and the question policy
 - [x] 2.1 (P) The API client: one connection, kept alive, as messages
   - The message types of the design's Event Contract; one session per connection: the literal
     subscribe line (events on, local off, summary off), a first `status`, then lines in order
@@ -130,7 +132,7 @@ at a time; `(P)` tasks touch disjoint files.
   - _Boundary: internal/ask/queue.go, queue_test.go_
   - _Requirements: 5.4, 5.5, 5.6_
 
-- [ ] 3. The core: model, view, notices, questions, loop
+- [x] 3. The core: model, view, notices, questions, loop
 - [x] 3.1 The model and what the desktop shows
   - The model value, the options, every message and effect type of the design's Service
     Interface (so the adapters of group 4 can compile against them), and the pure rendering:
@@ -212,7 +214,7 @@ at a time; `(P)` tasks touch disjoint files.
     run_test.go_
   - _Requirements: 1.4, 3.4, 8.7_
 
-- [ ] 4. The session-bus adapters
+- [x] 4. The session-bus adapters
 - [x] 4.1 (P) The icons
   - Six pixmaps at 22 and 44 px, ARGB32 in network byte order, drawn by the program: a shared
     shield outline; monitor (outline), trial (lower half filled), kept (filled), kill switch
@@ -281,7 +283,7 @@ at a time; `(P)` tasks touch disjoint files.
   - _Boundary: internal/sni/notify.go, tray.go, notify_test.go, internal/sni/snitest/notifications.go_
   - _Requirements: 6.10, 8.6_
 
-- [ ] 5. Integration, release, documents, the host check
+- [x] 5. Integration, release, documents, the host check
 - [x] 5.1 `snitch tray`: flags, wiring, exit codes (integration)
   - The flags `-api`, `-ask all|enforce`, `-operator-file` with their defaults; the role guess
     at start, its file access passed in as delegates so a test can be a writer with a

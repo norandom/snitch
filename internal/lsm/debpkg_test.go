@@ -44,8 +44,8 @@ func TestDebTableBuildsTheBaseThenKDE(t *testing.T) {
 				row.name, row.arch, fields["Package"], fields["Architecture"])
 		}
 	}
-	if got := strings.Join(names, " "); got != "snitch snitch-kde" {
-		t.Fatalf("the package table builds %q, want \"snitch snitch-kde\": increment 1 publishes the base and the KDE package", got)
+	if got := strings.Join(names, " "); got != "snitch snitch-kde snitch-hyprland" {
+		t.Fatalf("the package table builds %q, want \"snitch snitch-kde snitch-hyprland\": the base and both front ends", got)
 	}
 }
 
@@ -189,15 +189,15 @@ install -m 0644 /src/LICENSE "/pkg/usr/share/doc/$DEB_PACKAGE/copyright"
 gzip -9n -c "/pkg/usr/share/doc/$DEB_PACKAGE/changelog.Debian" > "/pkg/usr/share/doc/$DEB_PACKAGE/changelog.Debian.gz"
 rm "/pkg/usr/share/doc/$DEB_PACKAGE/changelog.Debian"
 chmod 0644 "/pkg/usr/share/doc/$DEB_PACKAGE/changelog.Debian.gz"
-KIB=$(find /pkg/usr /pkg/etc -type f -printf '%s\n' | awk '{s+=$1} END {printf "%d", (s+1023)/1024}')
+cd /pkg
+KIB=$(find . -path ./DEBIAN -prune -o -type f -printf '%s\n' | awk '{s+=$1} END {printf "%d", (s+1023)/1024}')
 sed -i \
 	-e "s|^Version:.*|Version: $DEB_VERSION|" \
 	-e "s|^Installed-Size:.*|Installed-Size: $KIB|" \
 	-e "/^Depends:/ s|(injected by the deb assembly)|$DEB_VERSION|" \
 	/pkg/DEBIAN/control
 chmod 0644 /pkg/DEBIAN/control
-cd /pkg
-find etc usr -type f -print0 | LC_ALL=C sort -z | xargs -0 md5sum > DEBIAN/md5sums
+find . -path ./DEBIAN -prune -o -type f -printf '%P\0' | LC_ALL=C sort -z | xargs -0 md5sum > DEBIAN/md5sums
 chmod 0644 DEBIAN/md5sums
 find /pkg -exec touch -h -d "@$SOURCE_DATE_EPOCH" {} +
 `

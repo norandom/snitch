@@ -214,7 +214,8 @@ godbus dependency above, released as
 `snitch-linux-amd64` with its sha256. Open there: the host check on chandali and the final
 caps/CI task. Since desktop-split (2026-11-29) the two desktop entries are the KDE package
 `snitch-kde`'s, and the base package `snitch` ships none; the packages are
-`snitch_<version>_amd64.deb` and `snitch-kde_<version>_all.deb` beside the two binaries.
+`snitch_<version>_amd64.deb`, `snitch-kde_<version>_all.deb` and, with increment 4,
+`snitch-hyprland_<version>_all.deb` beside the two binaries.
 Spec `c-hardening` (2026-11-25, see `.kiro/specs/c-hardening/` and `docs/c-hardening.md`;
 implemented, root gates pending): extended clang warnings with `-Werror`, the four deferred
 cppcheck findings fixed, layout and limit contracts, counted fail-open runtime contracts in
@@ -231,13 +232,16 @@ daemon log/status/trial refusal, TUI tag + bottom line, `snitch status` `down` c
 tray state `Blind` (`kernel hook inactive`), and deb GRUB drop-in + `lsm-cmdline` +
 `postinst`/`postrm` (running `update-grub` on configure and removal; amended 2026-11-28: autostart enable, restart on
 upgrade, `prerm` stop + disable on remove).
-Not done yet, in order:
+The active `desktop-split` spec includes ownership, process traces, tunnel
+reporting, `snitch watch` and `snitch ask`. The latter offers block, temporary
+block on a compatible daemon, and later. Consult `.kiro/handover.md` for the
+remaining host checks and `docs/hyprland.md` for session setup.
 
-1. `write-gate` (mandatory follow-up: API writes currently authorise by uid alone; harden loosening writes and `trial`/`keep`), then `popups-trace` (alert popups `watch`/`ask` + kernel-side process trace).
-   Also open (roadmap): `unknown-bucket` (exe identity on every event, no `unknown` rows),
-   `vpn-double-count` (tunnel daemon's transport counted apart from the apps' traffic), and
-   `geoip-charts` (local GeoIP DB; TUI world map with destination marks, bandwidth line chart
-   global or per application, protocols-by-port chart).
+Remaining work
+
+1. Keep terminal allow answers gated on `write-gate`. Track program identity
+   on subvolumes in `.kiro/steering/roadmap.md`. Location and charts follow
+   the terminal release as a separate milestone.
 2. Velociraptor (server in the k3s cluster at 10.0.0.63) enrichment: it supplies the
    CrowdStrike-style graph (process tree -> socket -> destination) behind a verdict. OpenObserve
    (http://10.0.0.54:40002, org default; OTLP gateway in k3s :4317/:4318) gets one batch per

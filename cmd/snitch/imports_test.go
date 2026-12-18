@@ -150,3 +150,21 @@ func contains(xs []string, x string) bool {
 	}
 	return false
 }
+
+func TestOnlySpawnStartsProcesses(t *testing.T) {
+	found := false
+	for _, f := range pinSources(t) {
+		if f.pkg == module+"/internal/spawn" {
+			found = found || lineContains(f.lines, `"os/exec"`)
+			continue
+		}
+		for _, word := range []string{`"os/exec"`, ".StartProcess(", ".ForkExec(", ".Exec("} {
+			if lineContains(f.lines, word) {
+				t.Errorf("%s/%s uses %s outside spawn", f.pkg, f.name, word)
+			}
+		}
+	}
+	if !found {
+		t.Fatal("did not scan terminal launcher")
+	}
+}

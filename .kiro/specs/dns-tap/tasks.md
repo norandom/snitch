@@ -22,7 +22,7 @@ that touches it: the two `SEC("cgroup_skb/...")` functions return 1 on every pat
 name them, after the no-secrets check. Tasks in the same Go package run one at a time unless the
 task states the handshake that makes them safe; `(P)` tasks touch disjoint files.
 
-- [ ] 1. Kernel, names in rules, and the pure DNS package
+- [x] 1. Kernel, names in rules, and the pure DNS package
 - [x] 1.1 The DNS programs and their bindings
   - A second BPF object from the verified probe (`dnsprobe.bpf.c` in the spec directory) with
     the two changes the design requires over the probe: trie updates with `BPF_NOEXIST` (the
@@ -86,7 +86,7 @@ task states the handshake that makes them safe; `(P)` tasks touch disjoint files
   - _Boundary: internal/rules/encode.go, encode_test.go, learn.go, learn_name.go,
     learn_name_test.go, learn_test.go_
   - _Requirements: 5.4, 4.5_
-- [ ] 1.4 (P) Name keys, resolvers and the kernel's record in Go
+- [x] 1.4 (P) Name keys, resolvers and the kernel's record in Go
   - The pure helpers of the DNS package that mirror the kernel: the bounds as constants, the
     suffix test between a rule's name and a learned name, the domains-map key form (leading dot,
     lowercase, zero padded), the suffix list of a name (at most 8 levels); the resolver addresses
@@ -161,7 +161,7 @@ task states the handshake that makes them safe; `(P)` tasks touch disjoint files
     .kiro/specs/dns-tap/research.md_
   - _Requirements: 1.1, 1.3, 1.4, 1.6, 1.8, 4.1, 4.5_
 
-- [ ] 2. The daemon: attach, mirror, expire, recompile, show
+- [x] 2. The daemon: attach, mirror, expire, recompile, show
 - [x] 2.1 The tap attached softly, the flag and the resolvers
   - The DNS object loaded with the daemon's trie as the shared `rules` map; the resolvers map
     filled synchronously from resolv.conf before the programs attach (so no answer can arrive
@@ -239,7 +239,7 @@ task states the handshake that makes them safe; `(P)` tasks touch disjoint files
   - _Boundary: internal/api/types.go, types_test.go, table.go, table_test.go,
     internal/status/status.go, status_test.go_
   - _Requirements: 5.1, 5.3, 5.5, 5.6_
-- [ ] 2.5 (P) Names in the API's rule edits
+- [x] 2.5 (P) Names in the API's rule edits
   - `rule.add` and `rule.remove` accept a name in `to` (the prefix parser first, then the rules
     package's name parser), match an existing rule by its destination, and refuse a deny by name
     with the design's text; the name branch lives in its own file (the edit file is at 272
@@ -358,3 +358,5 @@ task states the handshake that makes them safe; `(P)` tasks touch disjoint files
 - 3.2: api.md's `dns.reason` sentence corrected after review: `no resolvers` is an ON state (the tap stays attached and learns nothing), the off reasons are `flag` or the load/attach error; `stats: <err>` keeps On. The `rules` section says a name rule's `to` is the name as written. CLAUDE.md's layout names `bpf/dns.bpf.c` and the root test script. 43 fenced JSON examples parse; `snitchd check -rules examples/rules.toml` exits 0.
 - 3.4 (code part, committed before the release): contracts list and the service-interface block of the design now name the built surface (dead exports of internal/dns unexported or deleted: `Suffixes` gone; `covers`, `key`, `clamp`, `each`, the bounds except NameMax/SlotsMax); `cmd/snitchd/constraints_test.go` fails if a non-test source of cmd/snitchd or internal/dns references `net.Resolver`/`LookupHost`/`LookupIP`/`DefaultResolver` (comments count too); `recompile` keeps pending deletes; `describe`/`observation` take `name string`; `dns.StatsCount`; a ninth rule on one name over the API surfaces the validator's text; `lint.yml` runs `go vet -tags root ./...`; `bpf/snitch.bpf.c` is byte-identical to v0.3.1. Remaining for 3.4 after 3.3: the remote CI run ids in research.md.
 - 3.3 (part 1, 2026-10-12): v0.4.0 released (release run 38234650944; lint 38234208337), VM repo 30a1f57 deployed (lint 38234778376), `api-check.sh` all PASS incl. phase C, `deploy-check.sh` phase A 15/15, status `dns: on seen 34 ignored 2 cache 26 names 30 compiled 56`. The deploy restarted the service once in monitor mode (the task's own go). Open: `deploy-check.sh --trial` with the dev tools (operator's go, serial console), then 3.4's remote-run record is complete.
+
+- 2026-12-18 review. Tasks 1.4 and 2.5 landed in `090ec6a` and `a0c9186`. The open trial evidence above still applies to 3.3 and 3.4.

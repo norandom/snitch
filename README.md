@@ -29,8 +29,8 @@ Two programs:
 ## Install
 
 On Debian or Ubuntu, take the packages and their checksums from the
-[releases page](https://github.com/norandom/snitch/releases). Two packages ship, and one is
-for every host:
+[releases page](https://github.com/norandom/snitch/releases). This branch builds three packages.
+The v1.3.0 release has the base and KDE packages.
 
 - `snitch` is the base: the daemon, the `snitch` command (the terminal UI and its one-shot
   verbs) and the system services. Install it alone on a host without a desktop. It depends on
@@ -54,7 +54,14 @@ sha256sum -c snitch_<version>_amd64.deb.sha256 snitch-kde_<version>_all.deb.sha2
 sudo apt install ./snitch_<version>_amd64.deb ./snitch-kde_<version>_all.deb
 ```
 
-A package for Hyprland, `snitch-hyprland`, follows in a later release; it is not in this one.
+For Hyprland, install the matching `snitch-hyprland` package alongside the base
+and follow the [Hyprland setup guide](docs/hyprland.md) to enable terminal questions.
+
+```sh
+sha256sum -c snitch_<version>_amd64.deb.sha256 snitch-hyprland_<version>_all.deb.sha256
+sudo apt install ./snitch_<version>_amd64.deb ./snitch-hyprland_<version>_all.deb
+```
+
 On any other desktop use the terminal client that `snitch` installs (`snitch` for the
 overview, `snitch status` for one line), or build a front end of your own with the
 [front-end guide](docs/frontends.md).
@@ -229,8 +236,8 @@ snitch is built around that not happening:
 | A local user faking a configured program | On btrfs (and some overlay mounts), a local user who can write somewhere on the filesystem that holds a configured program can give another binary that program's identity and so its rules. This was worked out from the kernel source, not demonstrated end to end. `snitchd check` and the daemon's log warn when your configured programs are on such a filesystem; see [Program identity](docs/daemon.md#program-identity). |
 | Another program running as you | It can write rules through the daemon like you can: writes are authorised by user today. Hardening this (`write-gate`) is the next planned change. |
 
-Popups in the terminal (`watch`, `ask`) and the process chain behind a connection are
-planned (`desktop-split`).
+Run `snitch ask` to review an undecided connection and its process chain.
+Use [`snitch watch`](docs/hyprland.md) for automatic terminal questions.
 
 ## For AI agents
 

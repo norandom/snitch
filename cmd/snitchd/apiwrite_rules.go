@@ -1,10 +1,4 @@
-// apiwrite_rules.go: rule.add and rule.remove behind the API (design "Overlay", Req 5.2, 5.3,
-// 5.7). Both edit the local overlay file alone: load, mutate, merge over the deployed file to
-// validate as the reload will, write (temp file and rename); the 2 s watch then reloads and
-// publishes, so a rule applies within 5 s and the state event follows. A key the deployed
-// file holds is never edited here: the answer names the file. Nothing is written when a check
-// or the merge fails, so the effective rules never change on an error. The dispatcher audits
-// every write (dispatch.go); nothing here logs.
+// API edits are serialized across the overlay and temporary store. Deployed rules are read only.
 package main
 
 import (
@@ -24,20 +18,13 @@ import (
 // overlayHeader is the written overlay's comment line (design "Overlay").
 const overlayHeader = "local rules written by snitchd's API"
 
-// errNoTemporary refuses a rule.add with a ttl: the codec accepts one, but this daemon has no
-// store for temporary rules, and writing the rule into the overlay would make it permanent.
-var errNoTemporary = errors.New("ttl: this daemon does not keep temporary rules yet")
-
 // apiRuleEdit is the server's RuleEdit delegate (the server refused readers already; who is
 // the dispatcher's to audit).
 func (d *daemon) apiRuleEdit(req api.Request, _ uint32) (string, error) {
-	d.editMu.Lock() // two writers at once would lose one edit of the overlay
-	defer d.editMu.Unlock()
+	d.temp.mu.Lock() // two writers at once would lose one edit of the overlay
+	defer d.temp.mu.Unlock()
 	switch req.Type {
 	case "rule.add":
-		if req.TTL != "" { // until the temporary store exists (task 4.3): never a permanent rule instead
-			return "", errNoTemporary
-		}
 		return d.ruleAdd(req)
 	case "rule.remove":
 		return d.ruleRemove(req)
@@ -133,11 +120,16 @@ func (d *daemon) ruleAdd(req api.Request) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	if key.program, err = d.editProgram(snap, ov, req.Program, req.Path); err != nil {
+	programs := d.temp.programs(ov, req.TTL != "")
+	name := d.temp.programName(req)
+	if key.program, err = d.editProgram(snap, programs, name, req.Path); err != nil {
 		return "", err
 	}
 	if key.program == "any" && verdict == rules.Deny {
 		return "", errors.New("a deny for every program is deny by default without a deadline: use snitchd trial")
+	}
+	if req.TTL != "" {
+		return d.addTemporary(ov, programs, key, req)
 	}
 	ov.Rules = append(ov.Rules, rules.Rule{Program: key.program, To: key.to, Name: key.name, Proto: key.proto, Ports: key.ports(),
 		Verdict: verdict, Note: req.Note, Source: d.cfg.overlay})
@@ -145,6 +137,11 @@ func (d *daemon) ruleAdd(req api.Request) (string, error) {
 		return "", err
 	}
 	return fmt.Sprintf("rule added: %s %s (applies within 5 s)", key, verdictWord(verdict)), nil
+}
+
+func knownProgram(snap *snapshot, ov *rules.File, name string) bool {
+	named := func(p rules.Program) bool { return p.Name == name }
+	return name == "any" || slices.ContainsFunc(ov.Programs, named) || slices.ContainsFunc(snap.res.File.Programs, named)
 }
 
 // editProgram is the rule's program: a name the snapshot knows (or any); or, for a path, the
@@ -155,7 +152,7 @@ func (d *daemon) ruleAdd(req api.Request) (string, error) {
 func (d *daemon) editProgram(snap *snapshot, ov *rules.File, name, path string) (string, error) {
 	switch {
 	case name != "":
-		if name == "any" || slices.ContainsFunc(snap.res.File.Programs, func(p rules.Program) bool { return p.Name == name }) {
+		if knownProgram(snap, ov, name) {
 			return name, nil
 		}
 		return "", fmt.Errorf("unknown program %q: declare it in the rules file, or give its path", name)
@@ -229,8 +226,11 @@ func (d *daemon) ruleRemove(req api.Request) (string, error) {
 	}
 	snap := d.st.current()
 	contract.Require(snap != nil, "ruleRemove before the first snapshot")
+	if i := d.temp.index(key); i >= 0 {
+		return d.removeTemporary(i, key)
+	}
 	for i := range snap.res.File.Rules {
-		if r := &snap.res.File.Rules[i]; key.matches(r) && r.Source != d.cfg.overlay {
+		if r := &snap.res.File.Rules[i]; key.matches(r) && r.Source != d.cfg.overlay && r.Source != rules.SourceTemporary {
 			return "", fmt.Errorf("rule %d (%s) is in the deployed file: edit %s", r.ID, key, r.Source)
 		}
 	}
@@ -266,14 +266,7 @@ func (d *daemon) loadOverlay() (*rules.File, error) {
 // union is the error and nothing is written), then writes it under the header; the
 // directory is created for a first write.
 func (d *daemon) writeOverlay(ov *rules.File) error {
-	base, err := rules.Load(d.cfg.rules)
-	if errors.Is(err, fs.ErrNotExist) {
-		base, err = &rules.File{Name: d.cfg.rules}, nil
-	}
-	if err != nil {
-		return err
-	}
-	if _, err := rules.Merge(base, ov); err != nil {
+	if err := d.validateEdit(ov, d.temp.entries); err != nil {
 		return err
 	}
 	if err := os.MkdirAll(filepath.Dir(d.cfg.overlay), 0o755); err != nil {

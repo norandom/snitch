@@ -1,9 +1,41 @@
-# Handover — desktop-split, 2026-11-29 (end of session)
+# Handover · desktop-split · 2026-12-18
+
+The terminal candidate is integrated on `main`. The host is running v1.3.0 in monitor
+mode. Neither the installed daemon nor its rules were changed. The shared-row
+fix is already in main. The Btrfs identity limitation is still open.
+
+## Local verification
+
+The terminal milestone passed the full Go race suite, vet, architecture caps,
+Dagger lint-all and all 15 package smoke groups on Ubuntu 26.04 and Debian
+Forky. Local snapshot fbb785e used an isolated v1.4.0 tag. The extracted
+client read status from the installed v1.3.0 daemon. Lintian reported a
+nonblocking native-package changelog filename warning. The three packages
+and checksums are in the ignored local directory `dist/verification-fbb785e/`.
+These are test builds. This host has the base package only.
+
+## Before releasing v1.4.0
+
+- Validate the candidate on the dev VM. Follow the [operator test gate](../docs/test-gate.md)
+  on clean `main` inside tmux, using the previous release binary for comparison. The monitor run stops and restores the service,
+  temporarily detaching enforcement. Record the restore and tunnel results.
+- Run `scripts/split-check.sh plasma`, `scripts/split-check.sh hyprland-conf`
+  and `scripts/split-check.sh hyprland-lua` for desktop-split 7.3 on Plasma and both Hyprland
+  configurations. A real login is required for window placement, bindings
+  and notifications. Use [the Hyprland guide](../docs/hyprland.md).
+- Keep allow keys disabled until write-gate. Older daemons ignore `ttl`.
+  Only send a temporary answer after checking the version on that connection.
+- No release tag has been created in this repository. After the release,
+  schedule location and charts separately. Tasks 6.14–6.16 remain gated.
+
+## Historical records
+
+### Handover — desktop-split, 2026-11-29 (end of session)
 
 A clear handover for whoever continues. Read this section top to bottom; the sections below
 it are the earlier handovers, kept for their records.
 
-## 00. Update 2026-12-05 (read first)
+## 00. Update 2026-12-05
 
 `v1.3.0` was tagged on 2026-11-29 (d51ef9b). Since then increment 5 of `desktop-split`
 (tunnel transport counted apart, tasks 5.1 to 5.4) is implemented, reviewed and pushed:

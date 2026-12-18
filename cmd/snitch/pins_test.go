@@ -1,8 +1,8 @@
 // pins_test.go: wire, network, and runtime-isolation pins (8.1, 8.5, 13.9) over the
-// non-test sources of all twelve packages that link into the snitch binary.
+// non-test sources of the packages that link into the snitch binary.
 // Request literals follow a per-package allowlist (learned/unsubscribe stay forbidden
 // everywhere except client.Send's refusal); no package opens a listener, dials anything
-// except the daemon's unix socket, or names protocol literals; the seven new packages
+// except the daemon's unix socket, or names protocol literals; the new packages
 // name no mkfifo/Mkfifo or XDG_RUNTIME_DIR. Helpers clienttest, snitest, fakedaemon stay outside.
 // The `api` verb's own pins (a pass-through: no request type named, no JSON built; its
 // root-peer refusal worded as verbs') are in apiverb_test.go: this file sits at the line cap.
@@ -17,6 +17,8 @@ import (
 )
 
 var pinPkgs = []string{
+	module + "/internal/spawn",
+	module + "/internal/popup",
 	module + "/cmd/snitch",
 	module + "/internal/client",
 	module + "/internal/ask",
@@ -32,6 +34,8 @@ var pinPkgs = []string{
 }
 
 var newPinPkgs = map[string]bool{
+	module + "/internal/spawn":   true,
+	module + "/internal/popup":   true,
 	module + "/internal/clean":   true,
 	module + "/internal/conf":    true,
 	module + "/internal/logfile": true,
@@ -51,7 +55,7 @@ func reqSet(reqs ...string) map[string]bool {
 
 var (
 	trayReqs  = reqSet("status", "subscribe", "rule.add")
-	cmdReqs   = reqSet("status", "subscribe", "rule.add", "snapshot")
+	cmdReqs   = reqSet("status", "subscribe", "rule.add", "snapshot", "rules", "programs")
 	tableReqs = reqSet("rule.add", "rule.remove")
 	tuiReqs   = reqSet("status", "subscribe", "rule.add", "snapshot", "rules", "programs",
 		"rule.remove", "trial", "keep", "unkeep", "end")
@@ -59,6 +63,8 @@ var (
 )
 
 var allowedRequests = map[string]map[string]bool{
+	module + "/internal/spawn":   noReqs,
+	module + "/internal/popup":   reqSet("rule.add"),
 	module + "/cmd/snitch":       cmdReqs,
 	module + "/internal/client":  trayReqs,
 	module + "/internal/ask":     trayReqs,
@@ -125,31 +131,10 @@ func pinSources(t *testing.T) []pinFile {
 	return files
 }
 
-// onSendGuardLine allows client.Send's contract.Require precondition to name refused request types.
-func onSendGuardLine(f pinFile, i int) bool {
-	if f.pkg != module+"/internal/client" || f.name != "client.go" {
-		return false
-	}
-	return strings.Contains(f.lines[i], "contract.Require") ||
-		(i > 0 && strings.Contains(f.lines[i-1], "contract.Require"))
-}
-
-// onConfTagLine allows internal/conf/conf.go's `toml:"trial"` tag when no other "trial" appears on that line.
-func onConfTagLine(f pinFile, line string) bool {
-	if f.pkg != module+"/internal/conf" || f.name != "conf.go" {
-		return false
-	}
-	const tag = "`toml:\"trial\"`"
-	return strings.Contains(line, tag) && !strings.Contains(strings.ReplaceAll(line, tag, ""), `"trial"`)
-}
-
-// onCoverProtoLine allows internal/table/cover.go's isTCPOrUDP helper; cover.go is pinned to never import "net".
-func onCoverProtoLine(f pinFile, line string) bool {
-	return f.pkg == module+"/internal/table" && f.name == "cover.go" &&
-		strings.HasPrefix(strings.TrimSpace(line), "func isTCPOrUDP(")
-}
-
 func allowRequestMention(f pinFile, i int, typ string) bool {
+	if f.pkg == module+"/cmd/snitch" && strings.HasPrefix(f.name, "watch") {
+		return typ == "rules" || typ == "programs"
+	}
 	if allowedRequests[f.pkg][typ] {
 		return true
 	}
@@ -253,7 +238,7 @@ func TestConstraintPinsDialOnlyDaemonsUnixSocket(t *testing.T) {
 
 var bannedNewPkg = []string{"mkfifo", "Mkfifo", "XDG_RUNTIME_DIR"}
 
-// TestConstraintPinsNewPackageBans enforces 13.9's named-pipe and runtime-dir bans across the seven new packages.
+// TestConstraintPinsNewPackageBans enforces 13.9's named-pipe and runtime-dir bans across the new packages.
 func TestConstraintPinsNewPackageBans(t *testing.T) {
 	for _, f := range pinSources(t) {
 		if !newPinPkgs[f.pkg] {
@@ -266,20 +251,5 @@ func TestConstraintPinsNewPackageBans(t *testing.T) {
 				}
 			}
 		}
-	}
-}
-
-func TestConstraintPinsGuardHelpers(t *testing.T) {
-	confFile := pinFile{pkg: module + "/internal/conf", name: "conf.go"}
-	if !onConfTagLine(confFile, "\tTrial *string `toml:\"trial\"`") ||
-		onConfTagLine(confFile, "\tTrial *string `toml:\"trial\"` // \"trial\"") ||
-		onConfTagLine(pinFile{pkg: module + "/internal/conf", name: "other.go"}, "\tTrial *string `toml:\"trial\"`") {
-		t.Fatal("onConfTagLine guard failed")
-	}
-	coverFile := pinFile{pkg: module + "/internal/table", name: "cover.go"}
-	if !onCoverProtoLine(coverFile, `func isTCPOrUDP(p string) bool { return p == "tcp" || p == "udp" }`) ||
-		onCoverProtoLine(coverFile, `return p == "tcp"`) ||
-		onCoverProtoLine(pinFile{pkg: module + "/internal/table", name: "tree.go"}, `func isTCPOrUDP(p string) bool {}`) {
-		t.Fatal("onCoverProtoLine guard failed")
 	}
 }

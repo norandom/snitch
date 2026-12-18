@@ -3,8 +3,8 @@
 // can import, so the tests read .github/workflows/release.yml the way
 // smokesplit_test.go reads the smoke scripts: the job's script by its command
 // lines (commands), a pinned line as a whole top-level line, and its one list
-// of artifacts by its entries. Eight assets reach a release - the two static
-// binaries and the two packages, each with its sha256 sidecar - and the list
+// of artifacts by its entries. Ten assets reach a release - the two static
+// binaries and the three packages, each with its sha256 sidecar - and the list
 // names each artifact once: the sidecars are derived from it, never typed.
 // Every package of the module's package table (debtable_test.go's readers) is
 // in the list, and every directory it names is one the publish job downloads
@@ -196,13 +196,16 @@ func artifactSteps(lines []string, action string) [][2]string {
 }
 
 // TestPublishDerivesTheAssetsFromOneList (11.1): the list names the two
-// binaries and the two packages, the loop derives each asset and its sidecar
-// from it, and the eight assets are these, in this order: the six earlier
-// ones unchanged, the KDE package and its sidecar beside them.
+// binaries and the three packages, the loop derives each asset and its sidecar
+// from it, and the ten assets are these, in this order: the six earlier
+// ones unchanged, both front ends and their sidecars beside them.
 func TestPublishDerivesTheAssetsFromOneList(t *testing.T) {
 	script := publishScript(t)
 	got := withSidecars(shellArray(t, script, "published"))
-	want := slices.Concat(assetsBefore, kdeAssets)
+	want := slices.Concat(assetsBefore, kdeAssets, []string{
+		"dist-deb/snitch-hyprland_" + sampleVersion + "_all.deb",
+		"dist-deb/snitch-hyprland_" + sampleVersion + "_all.deb.sha256",
+	})
 	if !slices.Equal(got, want) {
 		t.Fatalf("the release would publish\n  %s\n  want\n  %s", strings.Join(got, "\n  "), strings.Join(want, "\n  "))
 	}

@@ -59,8 +59,8 @@ terminal-driven question that works on any desktop, a named program and its proc
 every connection, tunnel transport counted apart, and location with three new terminal views.
 
 Decisions taken where the operator's go-ahead left a recommendation standing (2026-11-28;
-change them in review if wrong): `write-gate` stays its own spec and a predecessor of the
-question popup; the kernel-side process trace of the former `popups-trace` item is part of
+change them in review if wrong): `write-gate` stays its own spec and a prerequisite for
+allow answers in the question popup; the kernel-side process trace of the former `popups-trace` item is part of
 this spec; the GeoIP database is installed by the operator, not shipped or downloaded by a
 package.
 
@@ -296,7 +296,9 @@ see when and how a program talks, beside how much.
 
 #### Acceptance Criteria
 1. When the operator opens the bandwidth view, the terminal UI shall draw a line chart of
-   bytes per second sent and received over the selected time window for all programs.
+   bytes sent per second over the selected time window for all programs.
+   Received bytes are deferred under the operator decision of 2026-11-28
+   recorded in tasks 6.14–6.16. Do not plot unavailable data as zero.
 2. When the operator selects a program in the list, the bandwidth chart shall show that
    program alone, and the operator shall be able to step to the next and previous program
    without leaving the chart.

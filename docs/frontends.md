@@ -1,9 +1,9 @@
 # Front ends: building your own on the snitch backend
 
 `snitchd` is the backend, and its API socket is open to every local user. The front ends this
-project ships - `snitch tray`, the KDE tray of the `snitch-kde` package, and the terminal
-question the `snitch-hyprland` package will add - use nothing beyond what this guide
-documents, so a tray or a question front end for another desktop can do everything they do.
+include `snitch tray` and the terminal commands `snitch watch` and `snitch ask`.
+All three use the public API. The optional desktop packages add session
+integration. The commands themselves ship in the base package.
 The reference for every line on the wire is [`examples/api.md`](../examples/api.md); this
 guide says how a front end uses it. A complete example, with nothing but the `snitch` package,
 is [`scripts/frontend-example.sh`](../scripts/frontend-example.sh), reproduced at the end.
@@ -41,12 +41,13 @@ daemon serves the facts, the front end shows them and carries the operator's ans
 |---|---|
 | `status` | the daemon's facts from memory: mode, trial, kept, kill switch, the rules count and the last rules error, the kernel hook, the version. A front end shows them, and shows them again after every reconnect. |
 | `rules` | the effective rules, each with the file it came from. A front end reads them before it asks, to know whether a rule already covers a question, and again when the daemon says the rules changed. |
+| `programs` | Program names and paths used to match rules against a connection. Refresh alongside `rules`. |
 | `snapshot` | the connection table over a window (`window` is required: `15m`, `30m`, `1h`, `24h`, `7d`). A front end shows it, or finds in it the oldest question nothing has decided. |
 | `subscribe` | turns the pushed stream on for the connection: `event` lines, a `summary` every 2 s, and the `state` lines. |
-| `rule.add` | the one write a front end makes: the rule the operator answered with, written into the overlay. |
+| `rule.add` | the one write a front end makes: the rule the operator answered with, stored in the overlay or, with a lifetime, in the temporary store. |
 
-The tray sends `status`, `subscribe` and `rule.add`; the terminal question reads `rules` and
-`snapshot` as well. That is the whole of it. The reader requests `programs`, `learned` and
+The tray sends `status`, `subscribe` and `rule.add`. Both `snitch watch` and `snitch ask`
+read `rules` and `programs`. The latter also reads a `snapshot`. The reader requests `learned` and
 `unsubscribe` are documented in the reference and a front end may use them; the trial verbs
 and `rule.remove` belong to the terminal UI, which the operator drives with its own keys and
 confirmations, not to a front end
@@ -187,14 +188,22 @@ end applies it:
    (`ask.Answerable` says so; the daemon would refuse the request with `missing field:
    program or path`).
 5. **What changes makes questions end, never begin.** When a `state` line says the rules
-   changed, the tray drops its waiting questions (a rule may cover them now) and keeps the
-   open one; a mode change drops the waiting questions whose verdict no longer fits; when the
-   daemon is lost, or the front end cannot show questions, all of them go.
+   changed, the tray drops its waiting questions and closes the open one. The terminal
+   question checks the new rules with `table.Cover` and closes if a rule covers it.
+   A mode change drops the tray's waiting questions whose verdict no longer fits. When
+   the daemon is lost or the tray cannot show questions, it drops all of them.
 
 The question itself shows the program (its name, or the path for an `unknown` one), the
 destination with its name when the event has one, the protocol and the port, and the verdict
 (`deny-default` says the connection was blocked; `allow-monitor` says it was allowed and not
 yet decided on).
+
+The terminal question uses the same policy for a snapshot. It picks the earliest
+`firstSeen` among uncovered rows, optionally restricted to one question key. It shows
+the process trace nearest ancestor first and ignores keys for the first 600 ms. A reader
+sees who may answer. The operator can press `x` to block or `X` for a temporary block
+when the daemon supports it. Escape leaves the question for later. A refusal leaves the
+question open with the daemon’s reason. Only another explicit answer sends a new request.
 
 ## Answer with a rule
 
